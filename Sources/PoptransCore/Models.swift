@@ -1,0 +1,201 @@
+import CoreGraphics
+import Foundation
+
+/// Automatically chosen target language for a Selection (`GLOSSARY.md`: Translation Direction).
+public enum TranslationDirection: String, Sendable, Equatable, Hashable {
+    case en = "en"
+    case zhCN = "zh-CN"
+
+    public var badgeLabel: String {
+        switch self {
+        case .en: "中文 → EN"
+        case .zhCN: "EN → 中文"
+        }
+    }
+}
+
+/// Identifies a desktop application by bundle ID and user-facing display name.
+public struct AppIdentity: Sendable, Equatable, Hashable {
+    public let bundleIdentifier: String
+    public let localizedName: String
+
+    public init(bundleIdentifier: String, localizedName: String) {
+        self.bundleIdentifier = bundleIdentifier
+        self.localizedName = localizedName
+    }
+}
+
+/// Result of querying macOS Accessibility for the currently selected text and optional Cocoa bounds.
+public struct AccessibilitySelection: Sendable, Equatable {
+    public let text: String
+    /// Selection bounding rect in Cocoa global screen coordinates (bottom-left origin, +Y upward).
+    public let bounds: CGRect?
+
+    public init(text: String, bounds: CGRect? = nil) {
+        self.text = text
+        self.bounds = bounds
+    }
+}
+
+/// User mouse gesture that initiated Selection Capture.
+public enum SelectionTriggerKind: String, Sendable, Equatable {
+    case drag
+    case doubleClick
+    case tripleClick
+}
+
+/// Mouse-up Selection trigger event delivered from the OS event monitor.
+public struct SelectionEvent: Sendable, Equatable {
+    public let trigger: SelectionTriggerKind
+    /// Cursor location in Cocoa global screen coordinates.
+    public let mouseLocation: CGPoint
+    /// True when the event occurred inside one of Poptrans's own floating panels.
+    public let isFromOwnWindow: Bool
+
+    public init(
+        trigger: SelectionTriggerKind,
+        mouseLocation: CGPoint,
+        isFromOwnWindow: Bool = false
+    ) {
+        self.trigger = trigger
+        self.mouseLocation = mouseLocation
+        self.isFromOwnWindow = isFromOwnWindow
+    }
+}
+
+/// Captured Selection text along with the desktop app it originated from.
+public struct SelectionSnapshot: Sendable, Equatable, Hashable {
+    public let text: String
+    public let sourceApp: AppIdentity?
+
+    public init(text: String, sourceApp: AppIdentity? = nil) {
+        self.text = text
+        self.sourceApp = sourceApp
+    }
+}
+
+/// Anchor rectangle in Cocoa global screen coordinates for positioning the Trigger Badge and Translation Card.
+public struct AnchorRect: Sendable, Equatable {
+    public let rect: CGRect
+
+    public init(rect: CGRect) {
+        self.rect = rect
+    }
+
+    public init(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        self.rect = CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    public var midX: CGFloat { rect.midX }
+
+    public static func point(_ point: CGPoint) -> AnchorRect {
+        AnchorRect(rect: CGRect(origin: point, size: .zero))
+    }
+}
+
+/// Side of the anchor where the floating panel is placed.
+public enum PlacementSide: Sendable, Equatable {
+    /// Panel sits above the Selection; pointer arrow points downward at the bottom edge.
+    case above
+    /// Panel sits below the Selection; pointer arrow points upward at the top edge.
+    case below
+}
+
+/// Computed Cocoa-coordinate frame and pointer geometry for a floating panel.
+public struct AnchorPlacement: Sendable, Equatable {
+    /// Panel body frame in Cocoa global screen coordinates.
+    public let frame: CGRect
+    public let side: PlacementSide
+    /// Horizontal center of the directional pointer arrow relative to `frame.minX`.
+    public let arrowOffsetX: CGFloat
+
+    public init(frame: CGRect, side: PlacementSide, arrowOffsetX: CGFloat) {
+        self.frame = frame
+        self.side = side
+        self.arrowOffsetX = arrowOffsetX
+    }
+}
+
+/// Completed translation output shown inside the Translation Card.
+public struct TranslationResult: Sendable, Equatable {
+    public let sourceText: String
+    public let translatedText: String
+    public let direction: TranslationDirection
+
+    public init(sourceText: String, translatedText: String, direction: TranslationDirection) {
+        self.sourceText = sourceText
+        self.translatedText = translatedText
+        self.direction = direction
+    }
+}
+
+/// Core presentation state machine driving the Trigger Badge and Translation Card.
+public enum PresentationState: Sendable, Equatable {
+    case idle
+    case badgeVisible(SelectionSnapshot, AnchorRect)
+    case loading(SelectionSnapshot, TranslationDirection, AnchorRect)
+    case translated(TranslationResult, AnchorRect)
+    case error(SelectionSnapshot, TranslationDirection, String, AnchorRect)
+}
+
+/// Input or timeout event that may dismiss an active Trigger Badge or Translation Card.
+public enum DismissalEvent: Sendable, Equatable {
+    case outsideClick
+    case escapeKey
+    case keyPress
+    case scroll
+    case appSwitch
+    case idleTimeout
+}
+
+/// Single pasteboard item captured for lossless transient backup and restore (ADR 0001).
+public struct PasteboardItemSnapshot: Sendable, Equatable {
+    public let dataByType: [String: Data]
+
+    public init(dataByType: [String: Data]) {
+        self.dataByType = dataByType
+    }
+}
+
+/// Full pasteboard backup used by transient clipboard fallback capture (ADR 0001).
+public struct PasteboardSnapshot: Sendable, Equatable {
+    public let items: [PasteboardItemSnapshot]
+
+    public init(items: [PasteboardItemSnapshot]) {
+        self.items = items
+    }
+
+    public static let empty = PasteboardSnapshot(items: [])
+}
+
+/// Domain errors returned by Google Cloud Translation API v2 requests.
+public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
+    case missingAPIKey
+    case invalidAPIKey
+    case timeout
+    case networkError(String)
+    case httpError(statusCode: Int, message: String?)
+    case decodingError
+
+    public var userMessage: String {
+        switch self {
+        case .missingAPIKey:
+            return "未配置 Google 翻译 API Key，请在设置中填写。"
+        case .invalidAPIKey:
+            return "API Key 无效或无翻译权限，请检查设置。"
+        case .timeout:
+            return "翻译请求超时（6 秒），请检查网络或代理后重试。"
+        case let .networkError(detail):
+            return "网络请求失败：\(detail)"
+        case let .httpError(statusCode, message):
+            if let message, !message.isEmpty {
+                return "翻译服务错误（HTTP \(statusCode)）：\(message)"
+            }
+            return "翻译服务返回错误（HTTP \(statusCode)），请重试。"
+        case .decodingError:
+            return "无法解析翻译服务响应，请重试。"
+        }
+    }
+
+    public var errorDescription: String? { userMessage }
+}
