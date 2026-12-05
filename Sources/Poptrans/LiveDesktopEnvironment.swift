@@ -15,6 +15,7 @@ final class LiveDesktopEnvironment: DesktopEnvironment {
 
     private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
     private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    static let syntheticCopyEventMarker: Int64 = 0x504F_5054 // "POPT"
 
     private let userDefaults: UserDefaults
 
@@ -95,6 +96,8 @@ final class LiveDesktopEnvironment: DesktopEnvironment {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        keyDown.setIntegerValueField(.eventSourceUserData, value: Self.syntheticCopyEventMarker)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: Self.syntheticCopyEventMarker)
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
     }
