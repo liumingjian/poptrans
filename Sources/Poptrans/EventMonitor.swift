@@ -17,6 +17,7 @@ final class EventMonitor {
     private var runLoopSource: CFRunLoopSource?
     private var globalMonitorTokens: [Any] = []
     private var localMonitorToken: Any?
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     private var mouseDownLocation: CGPoint?
     private var mouseDownInsideOwnWindow = false
@@ -46,6 +47,30 @@ final class EventMonitor {
             }
             return event
         }
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        let appActivateObserver = workspaceCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let activatedBundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .bundleIdentifier
+            MainActor.assumeIsolated {
+                guard activatedBundleID != Bundle.main.bundleIdentifier else { return }
+                self?.onDismissalEvent(.appSwitch)
+            }
+        }
+        let spaceChangeObserver = workspaceCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.onDismissalEvent(.appSwitch)
+            }
+        }
+        workspaceObservers = [appActivateObserver, spaceChangeObserver]
     }
 
     func stop() {
@@ -65,6 +90,11 @@ final class EventMonitor {
             NSEvent.removeMonitor(local)
             localMonitorToken = nil
         }
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            workspaceCenter.removeObserver(observer)
+        }
+        workspaceObservers.removeAll()
     }
 
     // MARK: - CGEventTap
