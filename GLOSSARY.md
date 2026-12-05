@@ -1,0 +1,37 @@
+# Poptrans
+
+A lightweight macOS menu-bar utility that translates selected text across desktop applications via a floating trigger.
+
+## Language
+
+**Selection**:
+Text highlighted by the user inside an active desktop application window via mouse drag, double-click, or triple-click.
+_Avoid_: Highlight, snippet, query
+
+**Selection Capture**:
+The process of reading a **Selection** from the active application—preferring system accessibility lookup and falling back to a transient clipboard copy-and-restore when the application does not expose selected text directly.
+_Avoid_: Scraping, grabbing, hooking
+
+**Trigger Badge**:
+The small floating logo icon with a directional pointer that appears near a **Selection** so the user can initiate translation with one click.
+_Avoid_: Popover button, floating icon, FAB
+
+**Dismissal Event**:
+Any input or idle timeout (keypress, scroll, outside click, window switch, or 3.5 seconds of inactivity) that immediately hides an unclicked **Trigger Badge**.
+_Avoid_: Cancel, blur, hide trigger
+
+**Translation Card**:
+The minimalist floating reading panel anchored to a **Selection** with a directional pointer, displaying the original text alongside its translation, offering one-click copy and automatic dismissal.
+_Avoid_: Popup, modal, dialog, tooltip
+
+**Exclusion List**:
+The set of desktop applications (identified by application identity, pre-populated with standalone terminals) where Poptrans ignores every **Selection** and never shows a **Trigger Badge**.
+_Avoid_: Blacklist, blocklist, ignore list
+
+**Translation Direction**:
+The automatically chosen target language for a **Selection**: English when Chinese characters make up more than half of the meaningful characters, and Simplified Chinese otherwise.
+_Avoid_: Language pair, routing rule
+
+**Translation Cache**:
+An in-memory, session-only store of up to 100 recent **Selection** translations that avoids redundant API calls and persists nothing to disk.
+_Avoid_: History, log, database
