@@ -7,6 +7,12 @@ import SwiftUI
 private final class NonActivatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// `AnchorCalculator` already clamps the visible panel body inside the active display's
+    /// `visibleFrame`; allow transparent shadow padding to extend freely without AppKit shifting the frame.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 /// Manages the floating `NSPanel` displaying either the Trigger Badge or the Translation Card
