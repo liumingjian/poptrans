@@ -7,7 +7,6 @@ import PoptransCore
 /// (outside clicks and `Esc`), converting Quartz coordinates to Cocoa global coordinates at the boundary.
 @MainActor
 final class EventMonitor {
-    static let dragDistanceThreshold: CGFloat = 5.0
     private static let escapeKeyCode: UInt16 = 53
 
     private let onSelectionEvent: @MainActor (SelectionEvent) -> Void
@@ -99,6 +98,12 @@ final class EventMonitor {
                     return Unmanaged.passUnretained(cgEvent)
                 }
 
+                if type == .keyDown,
+                   cgEvent.getIntegerValueField(.eventSourceUserData) == LiveDesktopEnvironment.syntheticCopyEventMarker
+                {
+                    return Unmanaged.passUnretained(cgEvent)
+                }
+
                 let location = cgEvent.location
                 let clickState = Int(cgEvent.getIntegerValueField(.mouseEventClickState))
                 let keyCode = UInt16(cgEvent.getIntegerValueField(.keyboardEventKeycode))
@@ -143,6 +148,9 @@ final class EventMonitor {
         }
 
         let keyToken = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == LiveDesktopEnvironment.syntheticCopyEventMarker {
+                return
+            }
             let keyCode = event.keyCode
             MainActor.assumeIsolated {
                 self?.handleKeyDown(keyCode: keyCode)
@@ -223,18 +231,11 @@ final class EventMonitor {
 
         let isFromOwn = startedInsideOwn || isPointInsideOwnWindows(cocoaPoint)
 
-        let trigger: SelectionTriggerKind?
-        if let downPoint,
-           hypot(cocoaPoint.x - downPoint.x, cocoaPoint.y - downPoint.y) > Self.dragDistanceThreshold
-        {
-            trigger = .drag
-        } else if clickCount >= 3 {
-            trigger = .tripleClick
-        } else if clickCount == 2 {
-            trigger = .doubleClick
-        } else {
-            trigger = nil
-        }
+        let trigger = SelectionCaptureService.classifyMouseUp(
+            downLocation: downPoint,
+            upLocation: cocoaPoint,
+            clickCount: clickCount
+        )
 
         guard let trigger else { return }
         onSelectionEvent(
