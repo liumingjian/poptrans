@@ -11,7 +11,6 @@ import ServiceManagement
 final class LiveDesktopEnvironment: DesktopEnvironment {
     private static let keychainService = "com.liumingjian.poptrans"
     private static let keychainAccount = "google-translation-api-key"
-    private static let excludedBundleIDsKey = "poptrans.excludedBundleIDs"
 
     private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
     private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
@@ -224,14 +223,11 @@ final class LiveDesktopEnvironment: DesktopEnvironment {
     }
 
     func loadExcludedBundleIDs() -> Set<String>? {
-        guard let array = userDefaults.stringArray(forKey: Self.excludedBundleIDsKey) else {
-            return nil
-        }
-        return Set(array)
+        ExclusionListStore.loadPersistedBundleIDs(from: userDefaults)
     }
 
     func saveExcludedBundleIDs(_ ids: Set<String>) {
-        userDefaults.set(Array(ids).sorted(), forKey: Self.excludedBundleIDsKey)
+        ExclusionListStore.savePersistedBundleIDs(ids, to: userDefaults)
     }
 
     func isLaunchAtLoginEnabled() -> Bool {

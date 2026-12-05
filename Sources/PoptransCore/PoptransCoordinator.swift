@@ -114,6 +114,99 @@ public final class PoptransCoordinator {
         return true
     }
 
+    // MARK: - Exclusion List & Pause
+
+    public var isStatusIconDimmed: Bool {
+        exclusionStore.isStatusIconDimmed(
+            frontmostApp: environment.frontmostApplication(),
+            ownBundleID: environment.ownBundleIdentifier()
+        )
+    }
+
+    public func handleActiveApplicationChanged(_ app: AppIdentity?) {
+        exclusionStore.recordActiveApp(app, ownBundleID: environment.ownBundleIdentifier())
+    }
+
+    public func exclusionMenuAction() -> ExclusionMenuAction {
+        exclusionStore.recordActiveApp(
+            environment.frontmostApplication(),
+            ownBundleID: environment.ownBundleIdentifier()
+        )
+        return exclusionStore.menuAction()
+    }
+
+    public func togglePause() {
+        exclusionStore.togglePause()
+        if exclusionStore.isPaused {
+            dismiss()
+        }
+    }
+
+    @discardableResult
+    public func toggleExclusionForLastExternalApp() -> Bool {
+        exclusionStore.recordActiveApp(
+            environment.frontmostApplication(),
+            ownBundleID: environment.ownBundleIdentifier()
+        )
+        guard let target = exclusionStore.lastExternalApp else {
+            return false
+        }
+        exclusionStore.toggleExclusion(for: target.bundleIdentifier, environment: environment)
+        if exclusionStore.isExcluded(bundleID: target.bundleIdentifier) {
+            dismiss()
+        }
+        return true
+    }
+
+    public func removeExclusion(bundleID: String) {
+        exclusionStore.removeExclusion(bundleID: bundleID, environment: environment)
+    }
+
+    // MARK: - Onboarding, Settings & Launch at Login
+
+    public func shouldShowOnboardingOnLaunch() -> Bool {
+        guard environment.isAccessibilityTrusted() else { return true }
+        guard let key = loadSavedAPIKey(), !key.isEmpty else { return true }
+        return false
+    }
+
+    public func loadSavedAPIKey() -> String? {
+        guard let loaded = try? environment.loadAPIKey() else { return nil }
+        let trimmed = loaded.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public func saveAPIKey(_ rawKey: String) throws {
+        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            try environment.deleteAPIKey()
+        } else {
+            try environment.saveAPIKey(trimmed)
+        }
+    }
+
+    public var isLaunchAtLoginEnabled: Bool {
+        environment.isLaunchAtLoginEnabled()
+    }
+
+    @discardableResult
+    public func toggleLaunchAtLogin() throws -> Bool {
+        let nextValue = !environment.isLaunchAtLoginEnabled()
+        try environment.setLaunchAtLoginEnabled(nextValue)
+        return environment.isLaunchAtLoginEnabled()
+    }
+
+    public func testAPIConnectivity(apiKey: String) async -> Result<TranslationResult, TranslationError> {
+        do {
+            let result = try await translationClient.testConnectivity(apiKey: apiKey)
+            return .success(result)
+        } catch let error as TranslationError {
+            return .failure(error)
+        } catch {
+            return .failure(.networkError(error.localizedDescription))
+        }
+    }
+
     // MARK: - Placement Helper
 
     public func placement(
