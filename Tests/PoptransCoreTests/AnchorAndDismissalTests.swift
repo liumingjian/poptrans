@@ -378,7 +378,12 @@ struct AnchorAndDismissalTests {
         coordinator.handleDismissal(.outsideClick)
         #expect(coordinator.state == .idle)
 
-        // Error card also ignores keypress/scroll/appSwitch/idleTimeout and dismisses on Escape
+        // Error card (distinct text so Translation Cache does not short-circuit) also ignores
+        // keypress/scroll/appSwitch/idleTimeout and dismisses on Escape
+        env.accessibilitySelection = AccessibilitySelection(
+            text: "Trigger timeout error",
+            bounds: CGRect(x: 300, y: 400, width: 100, height: 20)
+        )
         AnchorSuiteURLProtocol.setHandler { _ in
             throw URLError(.timedOut)
         }
