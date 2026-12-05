@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<!--
+  PopTrans UI Prototype v2 — Four structurally distinct variants of PopTrans (Logo-only floating trigger badge
+  with directional pointer arrow + stacked bilingual translation card), switchable via ?variant=C1|C2|C3|C4,
+  evaluated live over simulated macOS Typora (Light) and VS Code (Dark) backdrops in both Light and Dark themes.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PopTrans UI Prototype v2 — C1 / C2 / C3 / C4</title>
+<style>
+  :root {
+    --cobalt: #1B66EA; --cobalt-hi: #1555CC; --green: #16A34A;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --mb-h: 28px; --tb-h: 44px;
+  }
+
+  [data-pt-theme="light"] {
+    --bg: rgba(255,255,255,.90); --solid: #FFF; --well: #F2F5FA; --quote: rgba(15,23,42,.042); --foot: rgba(248,250,252,.86);
+    --bd: rgba(15,23,42,.11); --bd-hi: rgba(15,23,42,.17); --div: rgba(15,23,42,.085);
+    --tx: #0F172A; --src: #5B6678; --mut: #7C879B; --rail: #B8C4D6; --chip: rgba(15,23,42,.055); --chip-hi: rgba(15,23,42,.11);
+    --badge-bg: #FFF; --badge-bd: rgba(15,23,42,.13); --menu: rgba(249,250,252,.93);
+    --sh-b: 0 4px 14px rgba(15,23,42,.16), 0 1px 3px rgba(15,23,42,.10);
+    --sh-c: 0 16px 42px rgba(15,23,42,.16), 0 3px 10px rgba(15,23,42,.07);
+    --sk-a: rgba(15,23,42,.06); --sk-b: rgba(15,23,42,.13);
+  }
+  [data-pt-theme="dark"] {
+    --bg: rgba(30,33,40,.92); --solid: #1E2128; --well: #14171D; --quote: rgba(255,255,255,.055); --foot: rgba(21,24,30,.90);
+    --bd: rgba(255,255,255,.13); --bd-hi: rgba(255,255,255,.21); --div: rgba(255,255,255,.095);
+    --tx: #F1F5F9; --src: #9BA7BC; --mut: #7C879B; --rail: #4D5B72; --chip: rgba(255,255,255,.085); --chip-hi: rgba(255,255,255,.15);
+    --badge-bg: #262B35; --badge-bd: rgba(255,255,255,.19); --menu: rgba(34,37,45,.95);
+    --sh-b: 0 6px 18px rgba(0,0,0,.52), 0 1px 4px rgba(0,0,0,.36);
+    --sh-c: 0 20px 52px rgba(0,0,0,.58), 0 4px 14px rgba(0,0,0,.38);
+    --sk-a: rgba(255,255,255,.07); --sk-b: rgba(255,255,255,.15);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: var(--sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
+  body.backdrop-typora { background: linear-gradient(135deg, #E6ECF5, #D9E2EE); }
+  body.backdrop-vscode { background: linear-gradient(135deg, #101319, #171B24); }
+  .glass { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); }
+
+  /* Simulated macOS Menu Bar & Dropdown */
+  #menu-bar {
+    position: fixed; inset: 0 0 auto; height: var(--mb-h); padding: 0 14px; z-index: 400;
+    display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; user-select: none;
+    border-bottom: 1px solid rgba(0,0,0,.08); transition: background .18s, color .18s;
+  }
+  body.backdrop-typora #menu-bar { background: rgba(246,248,252,.84); color: #111827; }
+  body.backdrop-vscode #menu-bar { background: rgba(24,27,34,.86); color: #E5E7EB; border-bottom-color: rgba(255,255,255,.08); }
+  .mb-left, .mb-right { display: flex; align-items: center; gap: 14px; }
+  .mb-app { font-weight: 650; }
+  .mb-item { opacity: .82; }
+  .mb-icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; }
+  .mb-icon-btn:hover, .mb-icon-btn.open { background: rgba(128,128,128,.22); }
+  .mb-icon-btn.inactive { opacity: .44; }
+  .mb-dot { position: absolute; right: 3px; bottom: 2px; width: 6px; height: 6px; border-radius: 50%; background: #F59E0B; display: none; }
+  .mb-icon-btn.inactive .mb-dot { display: block; }
+
+  #mb-dropdown {
+    position: fixed; top: calc(var(--mb-h) + 4px); right: 68px; width: 226px; padding: 5px; z-index: 600; display: none;
+    border-radius: 10px; background: var(--menu); color: var(--tx); border: 1px solid var(--bd-hi); box-shadow: var(--sh-c); user-select: none;
+  }
+  #mb-dropdown.open { display: block; }
+  .mb-row { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: 13px var(--sans); cursor: pointer; }
+  .mb-row:hover { background: var(--cobalt); color: #FFF; }
+  .mb-row .hint { font-size: 11.5px; opacity: .6; }
+  .mb-row:hover .hint { opacity: .9; }
+  .mb-sep { height: 1px; margin: 4px 8px; background: var(--div); }
+
+  /* Prototype Control Strip & Collapsible State Bar */
+  #top-bar {
+    position: fixed; top: var(--mb-h); left: 0; right: 0; min-height: var(--tb-h); z-index: 350;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 14px;
+    background: rgba(15,23,42,.88); color: #E2E8F0; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,.10); user-select: none;
+  }
+  .tb-g { display: inline-flex; align-items: center; gap: 3px; padding: 2px; border-radius: 7px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.09); }
+  .tb-l { font-size: 11px; color: #94A3B8; padding: 0 5px; font-weight: 500; }
+  .tb-b { border: 0; background: transparent; color: #CBD5E1; font: 11.5px var(--sans); padding: 4px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .tb-b:hover { background: rgba(255,255,255,.12); color: #FFF; }
+  .tb-b.active { background: var(--cobalt); color: #FFF; font-weight: 550; }
+  .tb-b.warn.active { background: #D97706; color: #FFF; }
+
+  #state-bar {
+    position: fixed; top: calc(var(--mb-h) + var(--tb-h)); left: 0; right: 0; z-index: 340;
+    padding: 5px 14px; background: rgba(15,23,42,.78); color: #94A3B8; font: 11px var(--mono);
+    display: flex; align-items: center; flex-wrap: wrap; gap: 14px; border-bottom: 1px solid rgba(255,255,255,.08); user-select: none;
+  }
+  #state-bar.collapsed { display: none; }
+  #state-bar strong { color: #F8FAFC; }
+  .ok { color: #4ADE80 !important; } .warn-tx { color: #FBBF24 !important; }
+
+  /* Simulated App Windows */
+  #stage { position: fixed; inset: calc(var(--mb-h) + var(--tb-h)) 0 0; display: flex; justify-content: center; padding: 20px 24px 70px; overflow: hidden; }
+  .app-win { width: 100%; max-width: 960px; border-radius: 12px; display: none; flex-direction: column; overflow: hidden; box-shadow: 0 22px 60px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08); }
+  .app-win.active { display: flex; }
+  .win-bar { height: 36px; flex-shrink: 0; display: flex; align-items: center; padding: 0 14px; gap: 8px; font-size: 12.5px; user-select: none; }
+  .tls { display: flex; gap: 7px; margin-right: 8px; }
+  .tl { width: 11px; height: 11px; border-radius: 50%; }
+  .tl.r { background: #FF5F57; } .tl.y { background: #FEBC2E; } .tl.g { background: #28C840; }
+  .ws-scroll { flex: 1; overflow-y: auto; }
+
+  #win-typora { background: #FFF; color: #1F2937; }
+  #win-typora .win-bar { background: #F8FAFC; border-bottom: 1px solid #E5E7EB; color: #4B5563; }
+  .typora-body { max-width: 710px; margin: 0 auto; padding: 30px 42px 72px; line-height: 1.78; font-size: 15.5px; }
+  .typora-body h1 { font-size: 25px; margin: 0 0 8px; letter-spacing: -.02em; color: #0F172A; }
+  .typora-body .meta { font-size: 12.5px; color: #6B7280; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid #EDF0F4; }
+  .typora-body h2 { font-size: 17.5px; margin: 22px 0 9px; color: #111827; }
+  .typora-body p { margin: 0 0 14px; }
+  .typora-body code { font: 13.5px var(--mono); background: #F1F5F9; color: #1E40AF; padding: 2px 6px; border-radius: 4px; }
+  .typora-body blockquote { margin: 15px 0; padding: 10px 16px; border-left: 3px solid #CBD5E1; background: #F8FAFC; color: #334155; border-radius: 0 6px 6px 0; }
+  .typora-body ::selection { background: rgba(27,102,234,.22); }
+
+  #win-vscode { background: #1E1E1E; color: #D4D4D4; box-shadow: 0 24px 68px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.10); }
+  #win-vscode .win-bar { background: #252526; border-bottom: 1px solid #141415; color: #CCC; }
+  .vsc-body { flex: 1; display: flex; min-height: 0; }
+  .vsc-side { width: 188px; flex-shrink: 0; background: #252526; border-right: 1px solid #1A1A1B; padding: 12px 0; font-size: 12.5px; color: #A6ACCD; user-select: none; }
+  .vsc-st { font-size: 10.5px; letter-spacing: .08em; color: #7D8590; padding: 0 14px 8px; }
+  .vsc-f { padding: 5px 18px; } .vsc-f.active { background: #37373D; color: #FFF; }
+  .vsc-ed { flex: 1; padding: 18px 26px 72px; font: 13.5px/1.72 var(--mono); }
+  .vsc-ln-row { display: flex; gap: 18px; }
+  .vsc-ln { width: 22px; text-align: right; color: #5A5E6B; user-select: none; flex-shrink: 0; }
+  .vsc-c { flex: 1; white-space: pre-wrap; word-break: break-word; }
+  .cm { color: #7C9973; } .kw { color: #C586C0; } .fn { color: #DCDCAA; } .ty { color: #4EC9B0; }
+  .vsc-ed ::selection { background: rgba(38,128,235,.38); }
+
+  /* PopTrans Floating Primitives */
+  #pt-layer { position: fixed; inset: 0; pointer-events: none; z-index: 500; }
+  .pt-float { position: fixed; pointer-events: auto; animation: popIn 140ms cubic-bezier(.22,1,.36,1); }
+  @keyframes popIn { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+
+  .pt-arrow { position: absolute; left: var(--ax, 50%); width: var(--aw, 10px); height: var(--ah, 6px); transform: translateX(-50%); pointer-events: none; overflow: visible; }
+  .pt-float[data-place="above"] .pt-arrow { top: calc(100% - 1px); }
+  .pt-float[data-place="below"] .pt-arrow { bottom: calc(100% - 1px); transform: translateX(-50%) rotate(180deg); }
+
+  .pt-badge {
+    position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+    border: 1px solid var(--badge-bd); background: var(--badge-bg); box-shadow: var(--sh-b);
+    cursor: pointer; user-select: none; transition: transform .13s cubic-bezier(.22,1,.36,1);
+  }
+  .pt-badge:hover { transform: translateY(-1px) scale(1.06); }
+  .pt-badge:active { transform: scale(.96); }
+
+  .pt-card { position: relative; color: var(--tx); max-height: 360px; display: flex; flex-direction: column; }
+  .pt-shell { max-height: 360px; display: flex; flex-direction: column; overflow: hidden; }
+  .pt-src { color: var(--src); user-select: text; -webkit-user-select: text; cursor: text; word-break: break-word; }
+  .pt-src.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .pt-exp { border: 0; background: transparent; color: var(--cobalt); font: 500 11.5px var(--sans); padding: 2px 0 0; cursor: pointer; user-select: none; }
+  .pt-exp:hover { text-decoration: underline; }
+  .pt-exp.hidden { display: none; }
+  .pt-div { height: 1px; background: var(--div); flex-shrink: 0; }
+  .pt-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .pt-trans { color: var(--tx); user-select: text; -webkit-user-select: text; cursor: text; word-break: break-word; white-space: pre-wrap; }
+  .pt-copy { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; font: inherit; cursor: pointer; user-select: none; transition: background .13s, color .13s; }
+  .pt-copy.copied { color: var(--green) !important; }
+  .pt-copy:disabled { opacity: .4; cursor: default; }
+
+  .pt-skel { display: flex; flex-direction: column; gap: 8px; padding: 3px 0; }
+  .pt-sk-l { height: 13px; border-radius: 6px; background: linear-gradient(90deg, var(--sk-a) 25%, var(--sk-b) 50%, var(--sk-a) 75%); background-size: 200% 100%; animation: shim 1.2s infinite linear; }
+  .pt-sk-m { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--mut); }
+  .pt-spin { width: 12px; height: 12px; border-radius: 50%; border: 1.8px solid var(--div); border-top-color: var(--cobalt); animation: spin .7s linear infinite; }
+  @keyframes shim { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pt-err { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(220,38,38,.09); border: 1px solid rgba(220,38,38,.22); font-size: 12.5px; }
+  .pt-retry { flex-shrink: 0; border: 0; background: var(--cobalt); color: #FFF; font: 550 12px var(--sans); padding: 5px 11px; border-radius: 6px; cursor: pointer; }
+  .pt-retry:hover { background: var(--cobalt-hi); }
+
+  /* C1 · AppleSheet — 原生双语阅读卡 */
+  .v-C1.pt-badge { width: 30px; height: 30px; border-radius: 9px; }
+  .v-C1.pt-badge .logo-svg { width: 22px; height: 22px; }
+  .v-C1.pt-card { width: 360px; }
+  .v-C1 .pt-shell { background: var(--bg); border: 1px solid var(--bd); border-radius: 14px; box-shadow: var(--sh-c); }
+  .v-C1 .c1-sw { padding: 12px 14px 10px; flex-shrink: 0; }
+  .v-C1 .c1-q { background: var(--quote); border-radius: 8px; padding: 8px 10px; max-height: 144px; overflow-y: auto; }
+  .v-C1 .pt-src { font-size: 12.5px; line-height: 1.5; }
+  .v-C1 .c1-t { padding: 13px 16px 14px; }
+  .v-C1 .pt-trans { font-size: 15px; line-height: 1.7; }
+  .v-C1 .c1-f { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--foot); border-top: 1px solid var(--div); flex-shrink: 0; }
+  .v-C1 .c1-dir { font-size: 11px; font-weight: 600; color: var(--mut); background: var(--chip); padding: 3px 8px; border-radius: 99px; }
+  .v-C1 .c1-cp { background: var(--chip); color: var(--tx); font-size: 12px; font-weight: 550; padding: 5px 11px; border-radius: 7px; }
+  .v-C1 .c1-cp:hover:not(:disabled) { background: var(--chip-hi); }
+
+  /* C2 · SplitTone — 双色调分层卡 */
+  .v-C2.pt-badge { width: 32px; height: 32px; border-radius: 50%; }
+  .v-C2.pt-badge .logo-svg { width: 22px; height: 22px; }
+  .v-C2.pt-card { width: 352px; }
+  .v-C2 .pt-shell { background: var(--solid); border: 1px solid var(--bd-hi); border-radius: 13px; box-shadow: var(--sh-c); }
+  .v-C2 .c2-w { background: var(--well); padding: 10px 14px; flex-shrink: 0; max-height: 148px; overflow-y: auto; }
+  .v-C2 .c2-tag { display: block; font-size: 10.5px; font-weight: 650; letter-spacing: .04em; color: var(--mut); margin-bottom: 4px; }
+  .v-C2 .pt-src { font-size: 12.5px; line-height: 1.48; }
+  .v-C2 .c2-s { background: var(--solid); padding: 13px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .v-C2 .pt-trans { font-size: 15px; line-height: 1.65; }
+  .v-C2 .c2-cr { display: flex; justify-content: flex-end; margin-top: -2px; }
+  .v-C2 .c2-cp { background: var(--chip); color: var(--tx); font-size: 11.5px; font-weight: 550; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--div); }
+  .v-C2 .c2-cp:hover { background: var(--chip-hi); }
+
+  /* C3 · CobaltEditorial — 钴蓝左轨编辑风 */
+  .v-C3.pt-badge { width: 28px; height: 28px; border-radius: 8px; border: 1.5px solid rgba(27,102,234,.55); box-shadow: 0 0 0 2px rgba(27,102,234,.15), var(--sh-b); }
+  .v-C3.pt-badge .logo-svg { width: 20px; height: 20px; }
+  .v-C3.pt-card { width: 368px; }
+  .v-C3 .pt-shell { background: var(--bg); border: 1px solid var(--bd); border-radius: 12px; box-shadow: var(--sh-c); padding: 13px 14px 11px; }
+  .v-C3 .c3-top { display: flex; align-items: flex-start; gap: 10px; flex-shrink: 0; }
+  .v-C3 .c3-sr { flex: 1; min-width: 0; border-left: 2px solid var(--rail); padding-left: 10px; max-height: 142px; overflow-y: auto; }
+  .v-C3 .pt-src { font-size: 12.5px; line-height: 1.48; }
+  .v-C3 .c3-cw { position: relative; flex-shrink: 0; }
+  .v-C3 .c3-cp { width: 28px; height: 28px; border-radius: 7px; background: var(--chip); color: var(--src); }
+  .v-C3 .c3-cp:hover:not(:disabled) { background: var(--chip-hi); color: var(--tx); }
+  .v-C3 .c3-pill { position: absolute; right: 34px; top: 3px; background: var(--green); color: #FFF; font-size: 11px; font-weight: 600; padding: 3px 7px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+  .v-C3 .pt-div { margin: 10px 0; }
+  .v-C3 .c3-tr { border-left: 2.5px solid var(--cobalt); padding-left: 10px; }
+  .v-C3 .pt-trans { font-size: 15px; line-height: 1.68; }
+  .v-C3 .c3-dir { margin-top: 9px; padding-left: 12px; font: 10.5px var(--mono); color: var(--mut); letter-spacing: .03em; flex-shrink: 0; }
+
+  /* C4 · UltraCompact — 极致袖珍浮签 */
+  .v-C4.pt-badge { width: 26px; height: 26px; border-radius: 7px; }
+  .v-C4.pt-badge .logo-svg { width: 19px; height: 19px; }
+  .v-C4.pt-card { width: 310px; }
+  .v-C4 .pt-shell { background: var(--bg); border: 1px solid var(--bd-hi); border-radius: 10px; box-shadow: var(--sh-c); padding: 9px 11px; }
+  .v-C4 .c4-s { flex-shrink: 0; max-height: 132px; overflow-y: auto; }
+  .v-C4 .pt-src { font-size: 12px; line-height: 1.42; }
+  .v-C4 .pt-div { margin: 7px 0; }
+  .v-C4 .c4-r { display: flex; align-items: flex-start; gap: 8px; flex: 1; min-height: 0; overflow: hidden; }
+  .v-C4 .pt-scroll { flex: 1; max-height: 100%; }
+  .v-C4 .pt-trans { font-size: 13.5px; line-height: 1.56; }
+  .v-C4 .c4-cp { width: 24px; height: 24px; flex-shrink: 0; border-radius: 6px; background: transparent; color: var(--mut); margin-top: -1px; }
+  .v-C4 .c4-cp:hover:not(:disabled) { background: var(--chip); color: var(--tx); }
+  .v-C4 .c4-toast { position: absolute; right: 10px; bottom: 8px; background: #111827; color: #FFF; font-size: 10.5px; font-weight: 600; padding: 3px 7px; border-radius: 5px; box-shadow: 0 4px 12px rgba(0,0,0,.28); pointer-events: none; }
+
+  /* Settings Modal, Quit Banner & Floating Bottom Variant Switcher */
+  #settings-bg { position: fixed; inset: 0; background: rgba(0,0,0,.36); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 700; }
+  #settings-bg.open { display: flex; }
+  #settings-modal { width: 400px; max-width: calc(100vw - 32px); background: var(--solid); color: var(--tx); border: 1px solid var(--bd-hi); border-radius: 14px; box-shadow: var(--sh-c); overflow: hidden; }
+  .sm-h { display: flex; align-items: center; gap: 14px; padding: 16px 20px 14px; border-bottom: 1px solid var(--div); }
+  .sm-img { width: 54px; height: 54px; border-radius: 13px; object-fit: cover; border: 1px solid var(--bd); box-shadow: 0 4px 12px rgba(15,23,42,.16); }
+  .sm-b { padding: 14px 20px; display: flex; flex-direction: column; gap: 11px; font-size: 13px; }
+  .sm-r { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .sm-r select { background: var(--well); color: var(--tx); border: 1px solid var(--bd-hi); border-radius: 6px; padding: 4px 8px; font: 12.5px var(--sans); }
+  .sm-f { display: flex; justify-content: flex-end; padding: 11px 20px; background: var(--well); border-top: 1px solid var(--div); }
+  .sm-btn { border: 0; background: var(--cobalt); color: #FFF; font: 550 12.5px var(--sans); padding: 6px 15px; border-radius: 7px; cursor: pointer; }
+
+  #quit-banner { position: fixed; top: calc(var(--mb-h) + var(--tb-h) + 12px); right: 18px; z-index: 650; background: #111827; color: #F8FAFC; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 10px 14px; font-size: 12.5px; display: none; align-items: center; gap: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+  #quit-banner.open { display: flex; }
+
+  #variant-switcher { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 620; display: inline-flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 999px; background: #0B1120; color: #F8FAFC; border: 1px solid rgba(255,255,255,.16); box-shadow: 0 12px 32px rgba(0,0,0,.38); user-select: none; }
+  .vs-arr { width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(255,255,255,.10); color: #FFF; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  .vs-arr:hover { background: var(--cobalt); }
+  .vs-lbl { padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .vs-sub { color: #94A3B8; font-weight: 450; margin-left: 4px; }
+</style>
+</head>
+<body class="backdrop-typora" data-pt-theme="light">
+
+<!-- SVG Sprite: Faithful Logo 2 Vector (from logos/logo-2.jpg) & Monochrome 16x16 Menu Bar Template Icon -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <defs>
+    <linearGradient id="l2-bg" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#FFF"/><stop offset="100%" stop-color="#EEF2F7"/></linearGradient>
+    <linearGradient id="l2-rear" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#D2DBE7"/><stop offset="100%" stop-color="#C1CDE0"/></linearGradient>
+    <linearGradient id="l2-front" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#226FF2"/><stop offset="100%" stop-color="#1453CE"/></linearGradient>
+    <filter id="l2-sh" x="-25%" y="-20%" width="150%" height="150%"><feDropShadow dx="-1.5" dy="2" stdDeviation="2.4" flood-color="#0F2654" flood-opacity=".22"/></filter>
+  </defs>
+  <symbol id="logo2" viewBox="0 0 100 100">
+    <rect x="3" y="3" width="94" height="94" rx="22" fill="url(#l2-bg)" stroke="rgba(15,23,42,.09)" stroke-width="1.5"/>
+    <g transform="translate(38 45) rotate(-13)">
+      <rect x="-21" y="-26" width="42" height="51" rx="7.5" fill="url(#l2-rear)"/>
+      <path d="M-2.2 -17.5 L2.4 -17.5 L3.8 -11.5 L-0.8 -11.5 Z" fill="#1A2E50"/>
+      <rect x="-14" y="-10.5" width="28" height="4.4" rx=".6" fill="#1A2E50"/>
+      <path d="M-8.5 -8 C-5.5 2.5,2.5 10.5,13 15 M8.5 -8 C5.5 2.5,-2.5 10.5,-13 15" fill="none" stroke="#1A2E50" stroke-width="4.5"/>
+    </g>
+    <g transform="translate(62 56) rotate(13)" filter="url(#l2-sh)">
+      <rect x="-22" y="-27" width="44" height="54" rx="8" fill="url(#l2-front)"/>
+      <path d="M-12.8 14.5 L-2.4 -15.5 L2.4 -15.5 L12.8 14.5 L7.6 14.5 L5.1 7 L-5.1 7 L-7.6 14.5 Z M-3.7 2.6 L3.7 2.6 L0 -8.6 Z" fill="#FFF" fill-rule="evenodd"/>
+    </g>
+  </symbol>
+  <symbol id="mb-logo" viewBox="0 0 16 16">
+    <g transform="translate(5.8 7.3) rotate(-12)">
+      <rect x="-3.9" y="-4.8" width="7.8" height="9.4" rx="1.6" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.15"/>
+      <path d="M-2 -1.3 H2 M-1.4 -1.2 C-0.8 .9,.5 2,2 2.7 M1.4 -1.2 C.8 .9,-0.5 2,-2 2.7" fill="none" stroke="currentColor" stroke-width="1.05" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(10.2 8.9) rotate(12)">
+      <path fill="currentColor" fill-rule="evenodd" d="M-2.6 -5 H2.6 A1.6 1.6 0 0 1 4.2 -3.4 V3.4 A1.6 1.6 0 0 1 2.6 5 H-2.6 A1.6 1.6 0 0 1 -4.2 3.4 V-3.4 A1.6 1.6 0 0 1 -2.6 -5 Z M-2.5 2.7 L-0.55 -2.8 H.55 L2.5 2.7 H1.4 L.92 1.25 H-0.92 L-1.4 2.7 Z M-0.62 .35 H.62 L0 -1.55 Z"/>
+    </g>
+  </symbol>
+  <symbol id="ico-copy" viewBox="0 0 16 16">
+    <rect x="5.2" y="5.2" width="8.3" height="8.8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+    <path d="M10.5 5.2V3.6A1.6 1.6 0 0 0 8.9 2H3.6A1.6 1.6 0 0 0 2 3.6V9.2A1.6 1.6 0 0 0 3.6 10.8H5.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="ico-check" viewBox="0 0 16 16">
+    <path d="M3 8.5 L6.4 11.8 L13.2 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+
+<header id="menu-bar" class="glass">
+  <div class="mb-left">
+    <span style="font-size:14px"></span><span class="mb-app" id="mb-app">Typora</span>
+    <span class="mb-item">File</span><span class="mb-item">Edit</span><span class="mb-item">View</span><span class="mb-item">Window</span>
+  </div>
+  <div class="mb-right">
+    <button id="mb-btn" class="mb-icon-btn" title="PopTrans 菜单栏" aria-label="PopTrans">
+      <svg width="16" height="16"><use href="#mb-logo"/></svg><span class="mb-dot"></span>
+    </button>
+    <svg width="14" height="14" viewBox="0 0 16 16" style="opacity:.82" aria-hidden="true"><path d="M2.2 6.2a8.4 8.4 0 0 1 11.6 0M4.6 8.8a5 5 0 0 1 6.8 0M7 11.4a1.6 1.6 0 0 1 2 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span style="font-variant-numeric:tabular-nums">10:35</span>
+  </div>
+</header>
+
+<div id="mb-dropdown" class="glass" role="menu">
+  <button class="mb-row" data-menu="pause"><span id="m-pause">暂停 PopTrans</span><span class="hint">⌥P</span></button>
+  <button class="mb-row" data-menu="exclude"><span id="m-excl">忽略当前应用 (Typora)</span></button>
+  <button class="mb-row" data-menu="launch"><span>开机自启动</span><span id="m-launch">✓</span></button>
+  <div class="mb-sep"></div>
+  <button class="mb-row" data-menu="settings"><span>设置…</span><span class="hint">⌘,</span></button>
+  <div class="mb-sep"></div>
+  <button class="mb-row" data-menu="quit"><span>退出 PopTrans</span><span class="hint">⌘Q</span></button>
+</div>
+
+<div id="top-bar" class="glass">
+  <div class="tb-g"><span class="tb-l">场景</span><button class="tb-b active" data-backdrop="typora">Typora 亮色</button><button class="tb-b" data-backdrop="vscode">VS Code 暗色</button></div>
+  <div class="tb-g"><span class="tb-l">主题</span><button class="tb-b active" data-theme="follow">跟随场景</button><button class="tb-b" data-theme="light">浅色</button><button class="tb-b" data-theme="dark">深色</button></div>
+  <div class="tb-g">
+    <span class="tb-l">测试</span>
+    <button class="tb-b" data-sc="badge">角标</button>
+    <button class="tb-b" data-sc="short">短词</button>
+    <button class="tb-b" data-sc="long-en">英文长句</button>
+    <button class="tb-b" data-sc="overflow">超长原文 (&gt;3行折叠)</button>
+    <button class="tb-b" data-sc="zh-en">中文译英</button>
+    <button class="tb-b" data-sc="loading">加载中</button>
+    <button class="tb-b" data-sc="error">错误重试</button>
+  </div>
+  <div style="flex:1"></div>
+  <div class="tb-g">
+    <button class="tb-b warn" id="btn-to" title="暂停未点击角标 3.5 秒自动消失">角标 3.5s 隐藏: 开</button>
+    <button class="tb-b" id="btn-st">状态栏</button>
+  </div>
+</div>
+
+<div id="state-bar" class="collapsed">
+  <span>variant: <strong id="st-v">C1</strong></span>
+  <span>uiState: <strong id="st-u">idle</strong></span>
+  <span>direction: <strong id="st-d">—</strong></span>
+  <span>theme: <strong id="st-t">light</strong></span>
+  <span>selectionLen: <strong id="st-l">0</strong></span>
+  <span>placement: <strong id="st-p">—</strong></span>
+  <span>status: <strong id="st-s" class="ok">active</strong></span>
+</div>
+
+<main id="stage">
+  <section id="win-typora" class="app-win active" aria-label="Typora">
+    <div class="win-bar"><div class="tls"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span></div><span>poptrans-architecture.md — Typora（可直接鼠标划选或双击任意文字测试）</span></div>
+    <div class="ws-scroll" id="sc-typora">
+      <article class="typora-body" id="doc-typora">
+        <h1>Local-First Translation Architecture</h1>
+        <div class="meta">Updated Today · 划选下方英文、中文或混合段落唤起 Logo-2 悬浮角标</div>
+        <p data-anchor="short">Every sync step must remain <code>idempotent</code> under transient network drops so retrying a failed batch never creates duplicate records or corrupts local state.</p>
+        <h2>Why Inline Selection Matters</h2>
+        <p data-anchor="long-en"></p>
+        <blockquote data-anchor="overflow"></blockquote>
+        <h2>中文设计备忘（测试中文译英）</h2>
+        <p data-anchor="zh-en"></p>
+        <p>混合语境示例：在 macOS 上通过 <code>AXUIElement</code> 获取选中文本与选区坐标，若目标 Electron 应用（如 VS Code 或 Antigravity）未完整暴露选区几何信息，则自动回退到鼠标释放位置附近的锚点策略，确保角标箭头始终指向选区。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="win-vscode" class="app-win" aria-label="Visual Studio Code">
+    <div class="win-bar"><div class="tls"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span></div><span>SelectionAnchor.swift — poptrans — Visual Studio Code（可划选注释测试）</span></div>
+    <div class="vsc-body">
+      <aside class="vsc-side">
+        <div class="vsc-st">EXPLORER</div>
+        <div class="vsc-f">▾ Sources</div>
+        <div class="vsc-f active">  SelectionAnchor.swift</div>
+        <div class="vsc-f">  TranslatorClient.swift</div>
+        <div class="vsc-f">  BilingualPanel.swift</div>
+      </aside>
+      <div class="ws-scroll vsc-ed" id="sc-vscode">
+        <div id="doc-vscode">
+          <div class="vsc-ln-row"><span class="vsc-ln">1</span><span class="vsc-c"><span class="cm" data-anchor="short">// Ensures badge placement stays idempotent across multi-monitor DPI transitions.</span></span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">2</span><span class="vsc-c"><span class="kw">import</span> <span class="ty">AppKit</span></span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">3</span><span class="vsc-c"><span class="cm" data-anchor="long-en">/// Computes the floating trigger rect without stealing key focus from the active editor window.</span></span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">4</span><span class="vsc-c"><span class="kw">struct</span> <span class="ty">SelectionAnchor</span> {</span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">5</span><span class="vsc-c">    <span class="kw">let</span> rect: <span class="ty">CGRect</span></span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">6</span><span class="vsc-c">    <span class="cm" data-anchor="overflow"></span></span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">7</span><span class="vsc-c">    <span class="kw">func</span> <span class="fn">resolveOrigin</span>(viewport: <span class="ty">CGRect</span>, size: <span class="ty">CGSize</span>) -&gt; <span class="ty">CGPoint</span> {</span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">8</span><span class="vsc-c">        <span class="cm" data-anchor="zh-en"></span></span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">9</span><span class="vsc-c">        <span class="kw">let</span> flip = rect.minY - size.height &lt; viewport.minY + 12</span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">10</span><span class="vsc-c">        <span class="kw">return</span> <span class="ty">CGPoint</span>(x: rect.midX - size.width / 2, y: flip ? rect.maxY + 8 : rect.minY - size.height - 8)</span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">11</span><span class="vsc-c">    }</span></div>
+          <div class="vsc-ln-row"><span class="vsc-ln">12</span><span class="vsc-c">}</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="pt-layer"></div>
+
+<div id="quit-banner"><span>PopTrans 已退出（模拟）</span><button class="sm-btn" id="btn-relaunch">重新启动 PopTrans</button></div>
+
+<div id="settings-bg" role="dialog" aria-modal="true" aria-labelledby="sm-title">
+  <div id="settings-modal">
+    <div class="sm-h">
+      <img class="sm-img" src="./logos/logo-2.jpg" alt="PopTrans Logo 2"/>
+      <div><h3 id="sm-title" style="margin:0 0 2px;font-size:16px">PopTrans 设置</h3><p style="margin:0;font-size:12px;color:var(--mut)">macOS 划词悬浮翻译 · Logo 2 视觉原型</p></div>
+    </div>
+    <div class="sm-b">
+      <div class="sm-r"><span>翻译引擎</span><select><option>DeepL / LLM 混合（优先本地缓存）</option><option>Apple Translation (macOS 15+)</option></select></div>
+      <div class="sm-r"><span>默认互译语言</span><select><option>自动检测（英 ↔ 中）</option><option>始终译为简体中文</option></select></div>
+      <div class="sm-r"><span>未点击角标自动隐藏</span><select><option>3.5 秒（推荐）</option><option>5.0 秒</option><option>不自动隐藏</option></select></div>
+      <div class="sm-r"><span>界面外观</span><select id="sm-theme"><option value="follow">跟随系统 / 场景</option><option value="light">始终浅色</option><option value="dark">始终深色</option></select></div>
+    </div>
+    <div class="sm-f"><button class="sm-btn" id="sm-close">完成</button></div>
+  </div>
+</div>
+
+<nav id="variant-switcher" aria-label="Prototype Variant Switcher">
+  <button class="vs-arr" id="vs-prev" title="上一个变体 (←)">←</button>
+  <div class="vs-lbl" id="vs-lbl">C1 · AppleSheet <span class="vs-sub">原生双语阅读卡</span></div>
+  <button class="vs-arr" id="vs-next" title="下一个变体 (→)">→</button>
+</nav>
+
+<script>
+(() => {
+  'use strict';
+
+  const VARIANTS = [
+    { id: 'C1', name: 'AppleSheet',      zh: '原生双语阅读卡', badge: 30, w: 360, aw: 10, ah: 6 },
+    { id: 'C2', name: 'SplitTone',       zh: '双色调分层卡',   badge: 32, w: 352, aw: 12, ah: 7 },
+    { id: 'C3', name: 'CobaltEditorial', zh: '钴蓝左轨编辑风', badge: 28, w: 368, aw: 10, ah: 6 },
+    { id: 'C4', name: 'UltraCompact',    zh: '极致袖珍浮签',   badge: 26, w: 310, aw: 8,  ah: 5 }
+  ];
+
+  const S = {
+    short: 'idempotent',
+    sync: 'Every sync step must remain idempotent under transient network drops so retrying a failed batch never creates duplicate records or corrupts local state.',
+    longEn: 'When reading technical RFCs or unfamiliar codebases, switching windows to paste a sentence into a browser translator breaks working memory and interrupts reading flow.',
+    overflow: 'Modern desktop translation tools should behave like a quiet instrument rather than an intrusive assistant: when you highlight a dense multi-sentence paragraph across documentation, terminals, or PDF readers, the trigger badge appears gently beside your selection without stealing focus, expands on demand into a high-contrast bilingual card with bounded vertical height, lets you drag-select any partial phrase inside the result, and disappears immediately the moment you scroll, type, or click away.',
+    zhEn: '划词翻译的核心体验在于克制：未点击时仅展示极简的图标角标，3.5 秒无操作自动收起；点击展开后采用上下双语对照布局，上方折叠展示不超过三行的原文，下方以高对比度呈现译文并支持一键仅复制译文。',
+    swift1: 'Computes the floating trigger rect without stealing key focus from the active editor window.',
+    swift2: 'Ensures badge placement stays idempotent across multi-monitor DPI transitions.'
+  };
+
+  const DICT = {
+    [S.short]: '幂等的（同一操作重复执行多次，结果与执行一次完全一致，不会产生额外副作用）',
+    [S.sync]: '在瞬时网络中断或抖动下，每一步同步操作都必须保持幂等性，确保重试失败批次绝不会产生重复记录或破坏本地状态。',
+    [S.longEn]: '阅读技术 RFC 或陌生代码库时，频繁切换窗口把句子粘贴进浏览器翻译器会打断工作记忆，破坏沉浸式阅读心流。',
+    [S.overflow]: '现代桌面翻译工具应当像一件安静顺手的精密仪器，而非喧宾夺主的弹窗助手：当你在文档、终端或 PDF 阅读器中划选一段密集长文时，触发角标会在不抢占焦点的前提下轻柔浮现于选区旁；按需展开为高度受限的高对比度双语卡片，支持在译文内部自由拖拽选择局部短语，并在你滚动、敲击键盘或点击外部的瞬间立刻退场。',
+    [S.zhEn]: 'Restraint is the core of great selection translation: before clicking, only a minimal icon badge appears and auto-dismisses after 3.5 seconds of inactivity; once expanded, it uses a stacked bilingual layout with the source text clamped to three lines on top and high-contrast translated prose below with one-click translation-only copy.',
+    [S.swift1]: '计算悬浮触发角标的显示区域，同时避免从当前激活的编辑器窗口抢占键盘焦点。',
+    [S.swift2]: '确保在多显示器不同 DPI 缩放切换时，角标定位依然保持幂等且稳定。',
+    'Local-First Translation Architecture': '本地优先的翻译架构',
+    'Why Inline Selection Matters': '为何行内划词至关重要'
+  };
+
+  const SCENARIOS = {
+    badge:     { anchor: 'long-en',  ui: 'badge',   text: S.longEn },
+    short:     { anchor: 'short',    ui: 'result',  text: S.short },
+    'long-en': { anchor: 'long-en',  ui: 'result',  text: S.longEn },
+    overflow:  { anchor: 'overflow', ui: 'result',  text: S.overflow },
+    'zh-en':   { anchor: 'zh-en',    ui: 'result',  text: S.zhEn },
+    loading:   { anchor: 'long-en',  ui: 'loading', text: S.longEn },
+    error:     { anchor: 'long-en',  ui: 'error',   text: S.sync }
+  };
+
+  const $ = (q) => document.querySelector(q);
+  const $$ = (q) => Array.from(document.querySelectorAll(q));
+  const ptLayer = $('#pt-layer'), mbDrop = $('#mb-dropdown'), mbBtn = $('#mb-btn'), setBg = $('#settings-bg');
+
+  // Populate shared prose into both simulated windows from single source of truth
+  $('#doc-typora [data-anchor="long-en"]').textContent = S.longEn;
+  $('#doc-typora [data-anchor="overflow"]').textContent = S.overflow;
+  $('#doc-typora [data-anchor="zh-en"]').textContent = S.zhEn;
+  $('#doc-vscode [data-anchor="overflow"]').textContent = `/* ${S.overflow} */`;
+  $('#doc-vscode [data-anchor="zh-en"]').textContent = `// ${S.zhEn}`;
+
+  const state = {
+    variant: (() => {
+      try {
+        const v = (new URLSearchParams(location.search).get('variant') || '').toUpperCase();
+        if (VARIANTS.some(x => x.id === v)) return v;
+      } catch (_) {}
+      return 'C1';
+    })(),
+    backdrop: 'typora', theme: 'follow', ui: 'idle',
+    text: '', trans: '', dir: 'EN → 中文', rect: null, place: 'above',
+    expanded: false, copied: false, pauseTo: false, paused: false, quit: false,
+    launch: true, excluded: { typora: false, vscode: false }, stOpen: false
+  };
+
+  let tBadge = null, tLoad = null, tCopy = null, downInPop = false;
+  const getV = () => VARIANTS.find(v => v.id === state.variant) || VARIANTS[0];
+  const effTheme = () => state.theme === 'follow' ? (state.backdrop === 'vscode' ? 'dark' : 'light') : state.theme;
+  const esc = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clearTimers = () => { clearTimeout(tBadge); clearTimeout(tLoad); tBadge = tLoad = null; };
+
+  function detectDir(t) {
+    const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length, lat = (t.match(/[A-Za-z]/g) || []).length;
+    return cjk > 0 && cjk >= lat * .35 ? '中文 → EN' : 'EN → 中文';
+  }
+
+  function translate(raw) {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (DICT[clean]) return DICT[clean];
+    for (const [k, v] of Object.entries(DICT)) {
+      if (clean.length > 10 && k.includes(clean)) {
+        const cut = Math.max(12, Math.round(v.length * Math.min(1, Math.max(.28, clean.length / k.length))));
+        return v.slice(0, cut).replace(/[，、：]$/, '') + (cut < v.length ? '…' : '');
+      }
+      if (k.length > 10 && clean.includes(k)) return v;
+    }
+    return detectDir(clean) === '中文 → EN'
+      ? `Translated selection (${clean.length} chars): "${clean.slice(0, 24)}${clean.length > 24 ? '…' : ''}" — rendered in high-contrast English for inline comparison.`
+      : `「${clean.slice(0, 34)}${clean.length > 34 ? '…' : ''}」的实时中文译文：该段选中文本已在双语悬浮卡中完成解析，支持局部划选与一键仅复制译文。`;
+  }
+
+  function syncChrome() {
+    const th = effTheme(), vsc = state.backdrop === 'vscode', excl = state.excluded[state.backdrop], app = vsc ? 'VS Code' : 'Typora', v = getV();
+    document.body.className = vsc ? 'backdrop-vscode' : 'backdrop-typora';
+    document.body.setAttribute('data-pt-theme', th);
+    $('#win-typora').classList.toggle('active', !vsc);
+    $('#win-vscode').classList.toggle('active', vsc);
+    $('#mb-app').textContent = vsc ? 'Code' : 'Typora';
+
+    $$('[data-backdrop]').forEach(b => b.classList.toggle('active', b.dataset.backdrop === state.backdrop));
+    $$('[data-theme]').forEach(b => b.classList.toggle('active', b.dataset.theme === state.theme));
+    $('#sm-theme').value = state.theme;
+
+    $('#m-pause').textContent = state.paused ? '恢复 PopTrans' : '暂停 PopTrans';
+    $('#m-excl').textContent = excl ? `取消忽略 (${app})` : `忽略当前应用 (${app})`;
+    $('#m-launch').textContent = state.launch ? '✓' : '';
+    mbBtn.classList.toggle('inactive', state.paused || excl || state.quit);
+    mbBtn.style.display = state.quit ? 'none' : 'inline-flex';
+    $('#quit-banner').classList.toggle('open', state.quit);
+
+    const bTo = $('#btn-to');
+    bTo.classList.toggle('active', state.pauseTo);
+    bTo.textContent = state.pauseTo ? '角标 3.5s 隐藏: 暂停' : '角标 3.5s 隐藏: 开';
+    $('#state-bar').classList.toggle('collapsed', !state.stOpen);
+    $('#btn-st').classList.toggle('active', state.stOpen);
+
+    $('#vs-lbl').innerHTML = `${v.id} · ${v.name} <span class="vs-sub">${v.zh}</span>`;
+    $('#st-v').textContent = `${v.id} (${v.name})`;
+    $('#st-u').textContent = state.ui;
+    $('#st-d').textContent = state.ui === 'idle' ? '—' : state.dir;
+    $('#st-t').textContent = `${th} (${state.theme})`;
+    $('#st-l').textContent = String(state.text.length);
+    $('#st-p').textContent = state.ui === 'idle' ? '—' : state.place;
+    const st = $('#st-s');
+    st.textContent = state.quit ? 'quit' : state.paused ? 'paused' : excl ? `excluded:${state.backdrop}` : 'active';
+    st.className = (state.quit || state.paused || excl) ? 'warn-tx' : 'ok';
+  }
+
+  const arrowSvg = (v, fill, stroke) =>
+    `<svg class="pt-arrow" viewBox="0 0 ${v.aw} ${v.ah}" style="--aw:${v.aw}px;--ah:${v.ah}px" aria-hidden="true">` +
+    `<path d="M0 0 L${v.aw/2} ${v.ah} L${v.aw} 0 Z" fill="${fill}"/>` +
+    `<path d="M.5 0 L${v.aw/2} ${v.ah-.5} L${v.aw-.5} 0" fill="none" stroke="${stroke}" stroke-width="1"/></svg>`;
+
+  const srcHtml = (lbl = '展开原文') =>
+    `<div class="pt-src${state.expanded ? '' : ' clamped'}" data-role="src">${esc(state.text)}</div>` +
+    `<button class="pt-exp hidden" data-act="exp">${state.expanded ? '收起' : lbl}</button>`;
+
+  const copyBtn = (cls, size, label) => {
+    const dis = state.ui !== 'result' ? ' disabled' : '', ico = state.copied ? '#ico-check' : '#ico-copy';
+    return `<button class="pt-copy ${cls}${state.copied ? ' copied' : ''}" data-act="copy" title="复制译文"${dis}><svg width="${size}" height="${size}"><use href="${ico}"/></svg>${label ? `<span>${state.copied ? '已复制' : label}</span>` : ''}</button>`;
+  };
+
+  function transHtml() {
+    if (state.ui === 'loading') return `<div class="pt-skel"><div class="pt-sk-l" style="width:94%"></div><div class="pt-sk-l" style="width:82%"></div><div class="pt-sk-l" style="width:55%"></div><div class="pt-sk-m"><span class="pt-spin"></span><span>正在翻译 (${esc(state.dir)})…</span></div></div>`;
+    if (state.ui === 'error') return `<div class="pt-err"><span>翻译请求超时，请检查网络或重试</span><button class="pt-retry" data-act="retry">重试</button></div>`;
+    return `<div class="pt-trans">${esc(state.trans)}</div>`;
+  }
+
+  const CARDS = {
+    C1: (v) => `<div class="pt-float pt-card v-C1" id="pt-pop"><div class="pt-shell glass"><div class="c1-sw"><div class="c1-q">${srcHtml()}</div></div><div class="pt-div"></div><div class="pt-scroll c1-t">${transHtml()}</div><div class="c1-f"><span class="c1-dir">${esc(state.dir)}</span>${copyBtn('c1-cp', 13, '复制译文')}</div></div>${arrowSvg(v, 'var(--solid)', 'var(--bd)')}</div>`,
+    C2: (v) => `<div class="pt-float pt-card v-C2" id="pt-pop"><div class="pt-shell"><div class="c2-w"><span class="c2-tag">原文 · ${esc(state.dir)}</span>${srcHtml()}</div><div class="pt-div"></div><div class="pt-scroll c2-s">${transHtml()}${state.ui === 'result' ? `<div class="c2-cr">${copyBtn('c2-cp', 12, '复制')}</div>` : ''}</div></div>${arrowSvg(v, 'var(--solid)', 'var(--bd-hi)')}</div>`,
+    C3: (v) => `<div class="pt-float pt-card v-C3" id="pt-pop"><div class="pt-shell glass"><div class="c3-top"><div class="c3-sr">${srcHtml()}</div><div class="c3-cw">${state.copied ? '<span class="c3-pill">已复制</span>' : ''}${copyBtn('c3-cp', 14, '')}</div></div><div class="pt-div"></div><div class="pt-scroll"><div class="c3-tr">${transHtml()}</div></div><div class="c3-dir">${esc(state.dir)}</div></div>${arrowSvg(v, 'var(--solid)', 'rgba(27,102,234,.45)')}</div>`,
+    C4: (v) => `<div class="pt-float pt-card v-C4" id="pt-pop"><div class="pt-shell glass"><div class="c4-s">${srcHtml('展开')}</div><div class="pt-div"></div><div class="c4-r"><div class="pt-scroll">${transHtml()}</div>${copyBtn('c4-cp', 13, '')}</div>${state.copied ? '<div class="c4-toast">已复制</div>' : ''}</div>${arrowSvg(v, 'var(--solid)', 'var(--bd-hi)')}</div>`
+  };
+
+  function placePopover(el, v) {
+    const r = state.rect; if (!r) return;
+    const topSafe = state.stOpen ? 104 : 78, botSafe = innerHeight - 66, isB = state.ui === 'badge';
+    const w = isB ? v.badge : v.w, h = el.offsetHeight || (isB ? v.badge : 190), gap = v.ah + 6;
+    const place = isB
+      ? (r.top - h - gap >= topSafe ? 'above' : 'below')
+      : ((botSafe - (r.bottom + gap) >= h || botSafe - r.bottom >= r.top - topSafe) ? 'below' : 'above');
+    const top = Math.max(topSafe, Math.min(place === 'above' ? r.top - h - gap : r.bottom + gap, botSafe - h));
+    const cx = r.left + r.width / 2, left = Math.max(14, Math.min(cx - w / 2, innerWidth - w - 14));
+    state.place = place;
+    el.setAttribute('data-place', place);
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+    el.style.setProperty('--ax', `${Math.round(Math.max(12, Math.min(w - 12, cx - left)))}px`);
+  }
+
+  function scheduleTimeout() {
+    clearTimeout(tBadge); tBadge = null;
+    if (state.ui === 'badge' && !state.pauseTo) tBadge = setTimeout(() => { if (state.ui === 'badge' && !state.pauseTo) dismiss(); }, 3500);
+  }
+
+  function render() {
+    syncChrome();
+    if (state.ui === 'idle' || !state.rect) { ptLayer.innerHTML = ''; return; }
+    const v = getV();
+    ptLayer.innerHTML = state.ui === 'badge'
+      ? `<button class="pt-float pt-badge glass v-${v.id}" id="pt-pop" data-act="open" title="点击翻译 (${v.id})" aria-label="翻译选中文本"><svg class="logo-svg"><use href="#logo2"/></svg>${arrowSvg(v, 'var(--badge-bg)', v.id === 'C3' ? 'rgba(27,102,234,.55)' : 'var(--badge-bd)')}</button>`
+      : CARDS[v.id](v);
+    const pop = $('#pt-pop'); if (!pop) return;
+    if (state.ui !== 'badge') {
+      const s = pop.querySelector('[data-role="src"]'), b = pop.querySelector('[data-act="exp"]');
+      if (s && b) b.classList.toggle('hidden', !state.expanded && !(s.scrollHeight > s.clientHeight + 2));
+    }
+    placePopover(pop, v);
+    if (v.id === 'C2' && state.ui !== 'badge') {
+      const p = pop.querySelector('.pt-arrow path');
+      if (p) p.setAttribute('fill', state.place === 'below' ? 'var(--well)' : 'var(--solid)');
+    }
+    syncChrome();
+    scheduleTimeout();
+  }
+
+  function dismiss() { clearTimers(); state.ui = 'idle'; state.copied = state.expanded = false; render(); }
+
+  function openFlow() {
+    clearTimers(); state.ui = 'loading'; state.copied = state.expanded = false; render();
+    tLoad = setTimeout(() => { state.trans = translate(state.text); state.ui = 'result'; render(); }, 500);
+  }
+
+  function copyTrans() {
+    if (state.ui !== 'result' || !state.trans) return;
+    const t = state.trans;
+    const fb = () => { const a = Object.assign(document.createElement('textarea'), { value: t }); a.style.cssText = 'position:fixed;opacity:0'; document.body.append(a); a.select(); try { document.execCommand('copy'); } catch (_) {} a.remove(); };
+    navigator.clipboard?.writeText ? navigator.clipboard.writeText(t).catch(fb) : fb();
+    state.copied = true; render();
+    clearTimeout(tCopy); tCopy = setTimeout(() => { state.copied = false; if (state.ui === 'result') render(); }, 1800);
+  }
+
+  function setVariant(id) {
+    state.variant = id;
+    try { const u = new URL(location.href); u.searchParams.set('variant', id); history.replaceState(null, '', u); } catch (_) {}
+    render();
+  }
+  const cycle = (d) => setVariant(VARIANTS[(VARIANTS.findIndex(v => v.id === state.variant) + d + VARIANTS.length) % VARIANTS.length].id);
+
+  function runScenario(key) {
+    const sc = SCENARIOS[key]; if (!sc) return;
+    clearTimers(); state.quit = false;
+    const doc = $(state.backdrop === 'vscode' ? '#doc-vscode' : '#doc-typora');
+    const el = doc.querySelector(`[data-anchor="${sc.anchor}"]`) || doc.firstElementChild;
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = el ? el.getBoundingClientRect() : { left: 260, top: 210, right: 640, bottom: 242, width: 380, height: 32 };
+    Object.assign(state, {
+      rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+      text: sc.text, dir: detectDir(sc.text), trans: translate(sc.text), ui: sc.ui, expanded: false, copied: false
+    });
+    render();
+  }
+
+  const UI_SEL = '#pt-pop, #top-bar, #menu-bar, #mb-dropdown, #variant-switcher, #settings-bg, #state-bar';
+  ptLayer.addEventListener('mousedown', (e) => { if (e.target.closest('#pt-pop')) downInPop = true; });
+  ptLayer.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'open' || act === 'retry') openFlow();
+    else if (act === 'copy') copyTrans();
+    else if (act === 'exp') { state.expanded = !state.expanded; render(); }
+  });
+
+  document.addEventListener('mouseup', (e) => {
+    if (downInPop) { downInPop = false; return; }
+    if (e.target.closest(UI_SEL) || state.paused || state.quit || state.excluded[state.backdrop]) return;
+    const activeDoc = $(state.backdrop === 'vscode' ? '#doc-vscode' : '#doc-typora');
+    setTimeout(() => {
+      const sel = getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+      const text = sel.toString().trim(); if (!text) return;
+      const range = sel.getRangeAt(0); if (!activeDoc.contains(range.commonAncestorContainer)) return;
+      const r = range.getBoundingClientRect(); if (!r.width && !r.height) return;
+      clearTimers();
+      Object.assign(state, {
+        rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+        text, dir: detectDir(text), trans: translate(text), ui: 'badge', expanded: false, copied: false
+      });
+      render();
+    }, 10);
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    if (!e.target.closest('#mb-dropdown, #mb-btn')) { mbDrop.classList.remove('open'); mbBtn.classList.remove('open'); }
+    if (state.ui !== 'idle' && !e.target.closest(UI_SEL)) dismiss();
+  });
+
+  ['#sc-typora', '#sc-vscode'].forEach(id => $(id).addEventListener('scroll', () => { if (state.ui !== 'idle') dismiss(); }, { passive: true }));
+
+  document.addEventListener('keydown', (e) => {
+    const ed = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') || !!e.target?.isContentEditable;
+    if (e.key === 'Escape') {
+      if (setBg.classList.contains('open')) return setBg.classList.remove('open');
+      if (mbDrop.classList.contains('open')) { mbDrop.classList.remove('open'); mbBtn.classList.remove('open'); return; }
+      if (state.ui !== 'idle') dismiss();
+      return;
+    }
+    if (!ed && !setBg.classList.contains('open')) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); return cycle(-1); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); return cycle(1); }
+    }
+    if (state.ui !== 'idle' && !ed && !e.metaKey && !e.ctrlKey && !e.altKey && !['Shift','Meta','Control','Alt','CapsLock'].includes(e.key)) dismiss();
+  });
+
+  $$('[data-backdrop]').forEach(b => b.addEventListener('click', () => { state.backdrop = b.dataset.backdrop; dismiss(); }));
+  $$('[data-theme]').forEach(b => b.addEventListener('click', () => { state.theme = b.dataset.theme; render(); }));
+  $$('[data-sc]').forEach(b => b.addEventListener('click', () => runScenario(b.dataset.sc)));
+  $('#btn-to').addEventListener('click', () => { state.pauseTo = !state.pauseTo; scheduleTimeout(); syncChrome(); });
+  $('#btn-st').addEventListener('click', () => { state.stOpen = !state.stOpen; render(); });
+  $('#vs-prev').addEventListener('click', () => cycle(-1));
+  $('#vs-next').addEventListener('click', () => cycle(1));
+
+  mbBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const o = !mbDrop.classList.contains('open');
+    mbDrop.classList.toggle('open', o); mbBtn.classList.toggle('open', o);
+  });
+  mbDrop.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-menu]')?.dataset.menu; if (!a) return;
+    if (a === 'pause') { state.paused = !state.paused; if (state.paused) dismiss(); }
+    else if (a === 'exclude') { state.excluded[state.backdrop] = !state.excluded[state.backdrop]; if (state.excluded[state.backdrop]) dismiss(); }
+    else if (a === 'launch') state.launch = !state.launch;
+    else if (a === 'settings') setBg.classList.add('open');
+    else if (a === 'quit') { state.quit = true; dismiss(); }
+    mbDrop.classList.remove('open'); mbBtn.classList.remove('open'); syncChrome();
+  });
+  $('#btn-relaunch').addEventListener('click', () => { state.quit = false; syncChrome(); });
+  $('#sm-close').addEventListener('click', () => setBg.classList.remove('open'));
+  setBg.addEventListener('click', (e) => { if (e.target === setBg) setBg.classList.remove('open'); });
+  $('#sm-theme').addEventListener('change', (e) => { state.theme = e.target.value; render(); });
+  addEventListener('resize', () => { if (state.ui !== 'idle') render(); });
+
+  syncChrome();
+  runScenario('long-en');
+})();
+</script>
+</body>
+</html>
