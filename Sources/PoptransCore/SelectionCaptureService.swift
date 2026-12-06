@@ -1,0 +1,98 @@
+import CoreGraphics
+import Foundation
+
+/// Captures a Selection from the active desktop application.
+/// Prefers macOS Accessibility (`AXSelectedText`) with zero clipboard interaction, and falls back
+/// to a mouse-up transient clipboard snapshot → simulated `⌘C` → changeCount verification →
+/// immediate restoration tagged with `org.nspasteboard.TransientType` & `ConcealedType` (ADR 0001).
+@MainActor
+public struct SelectionCaptureService {
+    public static let dragDistanceThreshold: CGFloat = 5.0
+    public static let defaultCopyPollAttempts: Int = 8
+    public static let defaultCopyPollIntervalMs: UInt64 = 15
+
+    private let copyPollAttempts: Int
+    private let copyPollIntervalMs: UInt64
+
+    /// Classifies a left-mouse-up gesture into a `SelectionTriggerKind`.
+    /// Only drag (> 5px), double-click, and triple-click qualify; single clicks and tiny drags are ignored.
+    public static func classifyMouseUp(
+        downLocation: CGPoint?,
+        upLocation: CGPoint,
+        clickCount: Int
+    ) -> SelectionTriggerKind? {
+        if let downLocation,
+           hypot(upLocation.x - downLocation.x, upLocation.y - downLocation.y) > dragDistanceThreshold
+        {
+            return .drag
+        }
+        if clickCount >= 3 {
+            return .tripleClick
+        }
+        if clickCount == 2 {
+            return .doubleClick
+        }
+        return nil
+    }
+
+    public init(
+        copyPollAttempts: Int = SelectionCaptureService.defaultCopyPollAttempts,
+        copyPollIntervalMs: UInt64 = SelectionCaptureService.defaultCopyPollIntervalMs
+    ) {
+        self.copyPollAttempts = max(0, copyPollAttempts)
+        self.copyPollIntervalMs = copyPollIntervalMs
+    }
+
+    public func capture(
+        event: SelectionEvent,
+        environment: any DesktopEnvironment
+    ) async -> (text: String, anchor: AnchorRect)? {
+        guard !Task.isCancelled else { return nil }
+
+        if let axSelection = environment.readAccessibilitySelection(),
+           !axSelection.text.isEmpty
+        {
+            let anchor = axSelection.bounds.map { AnchorRect(rect: $0) } ?? .point(event.mouseLocation)
+            return (axSelection.text, anchor)
+        }
+
+        return await captureViaTransientClipboard(event: event, environment: environment)
+    }
+
+    private func captureViaTransientClipboard(
+        event: SelectionEvent,
+        environment: any DesktopEnvironment
+    ) async -> (text: String, anchor: AnchorRect)? {
+        let snapshot = environment.snapshotPasteboard()
+        let beforeChangeCount = environment.pasteboardChangeCount()
+
+        defer {
+            if environment.pasteboardChangeCount() != beforeChangeCount {
+                environment.restorePasteboard(snapshot, transientAndConcealed: true)
+            }
+        }
+
+        environment.simulateCopyKeystroke()
+
+        var didIncrement = environment.pasteboardChangeCount() > beforeChangeCount
+        var attempt = 0
+        while !didIncrement && attempt < copyPollAttempts {
+            if Task.isCancelled {
+                return nil
+            }
+            await environment.sleep(milliseconds: copyPollIntervalMs)
+            attempt += 1
+            didIncrement = environment.pasteboardChangeCount() > beforeChangeCount
+        }
+
+        guard !Task.isCancelled, didIncrement else {
+            return nil
+        }
+
+        guard let text = environment.readPasteboardPlainText(), !text.isEmpty else {
+            return nil
+        }
+
+        return (text, .point(event.mouseLocation))
+    }
+}
