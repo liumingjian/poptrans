@@ -16,7 +16,7 @@ struct ExclusionAndSettingsTests {
         env.accessibilitySelection = AccessibilitySelection(text: "Hello terminal")
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
 
@@ -66,7 +66,7 @@ struct ExclusionAndSettingsTests {
         // First launch backed by isolated UserDefaults
         let firstEnv = UserDefaultsBackedEnvironment(userDefaults: defaults)
         let firstCoordinator = PoptransCoordinator(
-            environment: firstEnv,
+            environment: firstEnv, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
         #expect(firstCoordinator.exclusionStore.excludedBundleIDs == ExclusionListStore.defaultExcludedBundleIDs)
@@ -84,7 +84,7 @@ struct ExclusionAndSettingsTests {
         secondEnv.accessibilitySelection = AccessibilitySelection(text: "Allowed terminal")
 
         let secondCoordinator = PoptransCoordinator(
-            environment: secondEnv,
+            environment: secondEnv, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
 
@@ -112,7 +112,7 @@ struct ExclusionAndSettingsTests {
         env.accessibilitySelection = AccessibilitySelection(text: "Hello VS Code")
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
 
@@ -153,7 +153,7 @@ struct ExclusionAndSettingsTests {
         // Relaunch with same persisted DesktopEnvironment retains VS Code exclusion
         env.frontmostApp = vsCode
         let relaunched = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
         #expect(relaunched.exclusionStore.isExcluded(bundleID: vsCode.bundleIdentifier))
@@ -180,7 +180,7 @@ struct ExclusionAndSettingsTests {
         env.accessibilitySelection = AccessibilitySelection(text: "Pause me")
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
 
@@ -223,35 +223,35 @@ struct ExclusionAndSettingsTests {
         let missingKeyEnv = FakeDesktopEnvironment()
         missingKeyEnv.storedAPIKey = nil
         missingKeyEnv.accessibilityTrusted = true
-        let missingKeyCoord = PoptransCoordinator(environment: missingKeyEnv)
+        let missingKeyCoord = PoptransCoordinator(environment: missingKeyEnv, allowanceStore: .testConfirmed())
         #expect(missingKeyCoord.shouldShowOnboardingOnLaunch() == true)
 
         // Whitespace-only API key + trusted accessibility -> show onboarding
         let blankKeyEnv = FakeDesktopEnvironment()
         blankKeyEnv.storedAPIKey = "   \n "
         blankKeyEnv.accessibilityTrusted = true
-        let blankKeyCoord = PoptransCoordinator(environment: blankKeyEnv)
+        let blankKeyCoord = PoptransCoordinator(environment: blankKeyEnv, allowanceStore: .testConfirmed())
         #expect(blankKeyCoord.shouldShowOnboardingOnLaunch() == true)
 
         // Saved API key + untrusted accessibility -> show onboarding
         let noAxEnv = FakeDesktopEnvironment()
         noAxEnv.storedAPIKey = "AIzaSyValid"
         noAxEnv.accessibilityTrusted = false
-        let noAxCoord = PoptransCoordinator(environment: noAxEnv)
+        let noAxCoord = PoptransCoordinator(environment: noAxEnv, allowanceStore: .testConfirmed())
         #expect(noAxCoord.shouldShowOnboardingOnLaunch() == true)
 
         // Keychain error + trusted accessibility -> show onboarding
         let keychainErrEnv = FakeDesktopEnvironment()
         keychainErrEnv.apiKeyLoadError = NSError(domain: "KeychainTest", code: -25308)
         keychainErrEnv.accessibilityTrusted = true
-        let keychainErrCoord = PoptransCoordinator(environment: keychainErrEnv)
+        let keychainErrCoord = PoptransCoordinator(environment: keychainErrEnv, allowanceStore: .testConfirmed())
         #expect(keychainErrCoord.shouldShowOnboardingOnLaunch() == true)
 
         // Both API key and Accessibility ready -> stay silently in menu bar
         let readyEnv = FakeDesktopEnvironment()
         readyEnv.storedAPIKey = "AIzaSyReady"
         readyEnv.accessibilityTrusted = true
-        let readyCoord = PoptransCoordinator(environment: readyEnv)
+        let readyCoord = PoptransCoordinator(environment: readyEnv, allowanceStore: .testConfirmed())
         #expect(readyCoord.shouldShowOnboardingOnLaunch() == false)
     }
 
@@ -261,7 +261,7 @@ struct ExclusionAndSettingsTests {
         let env = FakeDesktopEnvironment()
         env.accessibilityTrusted = true
         env.inputMonitoringTrusted = false
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         #expect(coordinator.shouldShowOnboardingOnLaunch())
         env.inputMonitoringTrusted = true
         #expect(!coordinator.shouldShowOnboardingOnLaunch())
@@ -274,7 +274,7 @@ struct ExclusionAndSettingsTests {
         env.storedAPIKey = nil
         env.launchAtLoginEnabled = false
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
 
         // Save trimmed API key
         try coordinator.saveAPIKey("  AIzaSyTrimmedKey  \n")
@@ -310,7 +310,7 @@ struct ExclusionAndSettingsTests {
     func apiConnectivityTestReportsSuccessAndExplicitFailureReasons() async throws {
         let env = FakeDesktopEnvironment()
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: ConnectivityStubURLProtocol.makeSession())
         )
 

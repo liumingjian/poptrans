@@ -92,7 +92,7 @@ struct CacheAndReadingTests {
     @MainActor
     private func makeCoordinator(env: FakeDesktopEnvironment) -> PoptransCoordinator {
         PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: CacheTestURLProtocol.makeSession())
         )
     }
@@ -161,14 +161,14 @@ struct CacheAndReadingTests {
         await selectAndTranslate("Graceful degradation", at: secondPoint, coordinator: coordinator, env: env)
 
         // Served immediately from cache at the new anchor without entering .loading or issuing HTTP
-        #expect(coordinator.state == .translated(expectedResult, .point(secondPoint)))
+        #expect(coordinator.state == .translated(expectedResult.asCached(), .point(secondPoint)))
         #expect(CacheTestURLProtocol.recordedRequests.count == 1)
         #expect(observedStates == [
             .badgeVisible(
                 SelectionSnapshot(text: "Graceful degradation", sourceApp: env.frontmostApp),
                 .point(secondPoint)
             ),
-            .translated(expectedResult, .point(secondPoint)),
+            .translated(expectedResult.asCached(), .point(secondPoint)),
         ])
     }
 
@@ -415,5 +415,108 @@ struct CacheAndReadingTests {
         #expect(coordinator.state == openState)
         coordinator.handleDismissal(.scroll)
         #expect(coordinator.state == openState)
+    }
+}
+
+extension CacheAndReadingTests {
+    @MainActor
+    @Test("Allowance applies to Selection, cache hit, and connection test at exact boundaries")
+    func allowanceAppliesToGoogleEntryPoints() async throws {
+        let env = FakeDesktopEnvironment()
+        installEchoTranslator()
+        let coordinator = makeCoordinator(env: env)
+        try coordinator.allowanceStore.setLimit(100)
+
+        await selectAndTranslate(String(repeating: "a", count: 101), coordinator: coordinator, env: env)
+        #expect(CacheTestURLProtocol.recordedRequests.isEmpty)
+        guard case let .error(_, _, message, _) = coordinator.state else {
+            Issue.record("Expected oversized Selection error")
+            return
+        }
+        #expect(message == CloudAllowanceError.insufficientRemaining(100).localizedDescription)
+        await coordinator.retryTranslation()
+        #expect(CacheTestURLProtocol.recordedRequests.isEmpty)
+
+        coordinator.dismiss()
+        let exact = String(repeating: "a", count: 100)
+        await selectAndTranslate(exact, coordinator: coordinator, env: env)
+        #expect(coordinator.allowanceStore.snapshot.used == 100)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        guard case let .translated(result, _) = coordinator.state else {
+            Issue.record("Expected admitted translation")
+            return
+        }
+        #expect(result.engineLabel == "Google 翻译")
+        coordinator.dismiss()
+        await selectAndTranslate(exact, coordinator: coordinator, env: env)
+        guard case let .translated(cached, _) = coordinator.state else {
+            Issue.record("Expected cached translation")
+            return
+        }
+        #expect(cached.engineLabel == "Google 翻译 · 缓存")
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(coordinator.allowanceStore.snapshot.used == 100)
+        #expect(await coordinator.testAPIConnectivity(apiKey: "test-key") == .failure(.cloudAllowance(.exhausted)))
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+    }
+
+    @MainActor
+    @Test("Failed Google requests retain reservations and retries use remaining allowance")
+    func failedRequestsRetainReservations() async throws {
+        let env = FakeDesktopEnvironment()
+        let coordinator = makeCoordinator(env: env)
+        try coordinator.allowanceStore.setLimit(8)
+        CacheTestURLProtocol.setHandler { _ in throw URLError(.timedOut) }
+        await selectAndTranslate("Hi!!", coordinator: coordinator, env: env)
+        #expect(coordinator.allowanceStore.snapshot.used == 4)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        await coordinator.retryTranslation()
+        #expect(coordinator.allowanceStore.snapshot.used == 8)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 2)
+        await coordinator.retryTranslation()
+        #expect(CacheTestURLProtocol.recordedRequests.count == 2)
+        #expect(coordinator.allowanceStore.snapshot.used == 8)
+    }
+
+    @MainActor
+    @Test("Google connection test reserves actual text and recognizes quota errors")
+    func connectivityQuotaErrorRetainsReservation() async throws {
+        let coordinator = makeCoordinator(env: FakeDesktopEnvironment())
+        try coordinator.allowanceStore.setLimit(5)
+        CacheTestURLProtocol.setHandler { request in
+            return StubURLProtocol.makeJSONResponse(
+                url: request.url!, statusCode: 403,
+                body: #"{"error":{"code":403,"message":"Daily Limit Exceeded","errors":[{"reason":"dailyLimitExceeded"}]}}"#
+            )
+        }
+        #expect(await coordinator.testAPIConnectivity(apiKey: "test-key") == .failure(.quotaExceeded))
+        #expect(coordinator.allowanceStore.snapshot.used == 5)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(try CacheTestURLProtocol.recordedRequests.first?.jsonObject()?["q"] as? String == "Hello")
+        #expect(await coordinator.testAPIConnectivity(apiKey: "test-key") == .failure(.cloudAllowance(.exhausted)))
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+    }
+}
+
+extension CacheAndReadingTests {
+    @MainActor
+    @Test("Google usage counts the source as sent and persists across API Key changes")
+    func exactSubmittedCodePointsAndKeyChange() async throws {
+        let env = FakeDesktopEnvironment()
+        installEchoTranslator()
+        let coordinator = makeCoordinator(env: env)
+        let source = "e\u{301} 中! 👨‍👩‍👧‍👦"
+        await selectAndTranslate(" \n" + source + "\t ", coordinator: coordinator, env: env)
+        #expect(coordinator.allowanceStore.snapshot.used == 13)
+        let submitted = try #require(try CacheTestURLProtocol.recordedRequests.first?.jsonObject()?["q"] as? String)
+        #expect(Array(submitted.unicodeScalars) == Array(source.unicodeScalars))
+        try coordinator.saveAPIKey("different-key")
+        #expect(coordinator.allowanceStore.snapshot.used == 13)
+        try coordinator.allowanceStore.setLimit(18)
+        guard case .success = await coordinator.testAPIConnectivity(apiKey: "different-key") else {
+            Issue.record("Expected admitted connection test")
+            return
+        }
+        #expect(coordinator.allowanceStore.snapshot.used == 18)
     }
 }

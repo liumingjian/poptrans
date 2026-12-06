@@ -116,16 +116,38 @@ public struct AnchorPlacement: Sendable, Equatable {
     }
 }
 
+public enum TranslationEngine: String, Sendable, Equatable {
+    case google, apple
+
+    public var label: String {
+        switch self {
+        case .google: "Google 翻译"
+        case .apple: "Apple 本地翻译"
+        }
+    }
+}
+
 /// Completed translation output shown inside the Translation Card.
 public struct TranslationResult: Sendable, Equatable {
     public let sourceText: String
     public let translatedText: String
     public let direction: TranslationDirection
 
-    public init(sourceText: String, translatedText: String, direction: TranslationDirection) {
+    public let engine: TranslationEngine
+    public let isCached: Bool
+
+    public var engineLabel: String { engine.label + (isCached ? " · 缓存" : "") }
+
+    public init(sourceText: String, translatedText: String, direction: TranslationDirection, engine: TranslationEngine = .google, isCached: Bool = false) {
         self.sourceText = sourceText
         self.translatedText = translatedText
         self.direction = direction
+        self.engine = engine
+        self.isCached = isCached
+    }
+
+    public func asCached() -> TranslationResult {
+        TranslationResult(sourceText: sourceText, translatedText: translatedText, direction: direction, engine: engine, isCached: true)
     }
 }
 
@@ -172,6 +194,8 @@ public struct PasteboardSnapshot: Sendable, Equatable {
 public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
     case missingAPIKey
     case invalidAPIKey
+    case quotaExceeded
+    case cloudAllowance(CloudAllowanceError)
     case timeout
     case networkError(String)
     case httpError(statusCode: Int, message: String?)
@@ -183,6 +207,10 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
             return "未配置 Google 翻译 API Key，请在设置中填写。"
         case .invalidAPIKey:
             return "API Key 无效或无翻译权限，请检查设置。"
+        case .quotaExceeded:
+            return "Google 翻译服务额度已用完，请检查 Cloud Billing 和服务配额。"
+        case let .cloudAllowance(error):
+            return error.localizedDescription
         case .timeout:
             return "翻译请求超时（6 秒），请检查网络或代理后重试。"
         case let .networkError(detail):
