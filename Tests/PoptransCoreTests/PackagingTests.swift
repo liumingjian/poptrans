@@ -191,6 +191,101 @@ struct PackagingTests {
         #expect(result.combinedOutput.contains("--no-launch"))
     }
 
+    // MARK: - Slice 5: Distributable .dmg Packaging (scripts/package-dmg.sh)
+
+    @Test("scripts/package-dmg.sh builds a signed Poptrans .dmg with Applications symlink and sha256")
+    func packageDmgProducesMountableDiskImageWithChecksum() throws {
+        let tempDir = try makeTempDirectory(prefix: "poptrans-dmg")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Assemble a minimal .app using a stub executable to avoid nesting swift build inside swift test.
+        let stubBinaryURL = tempDir.appendingPathComponent("PoptransStub")
+        try "#!/bin/sh\nexit 0\n".write(to: stubBinaryURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stubBinaryURL.path)
+
+        let appURL = tempDir.appendingPathComponent("Poptrans.app")
+        let packageAppScript = Self.repoRoot.appendingPathComponent("scripts/package-app.sh")
+        let appResult = try runProcess(
+            executable: "/usr/bin/env",
+            arguments: ["bash", packageAppScript.path, "--binary", stubBinaryURL.path, "--output", appURL.path]
+        )
+        #expect(appResult.exitCode == 0, "package-app.sh failed: \(appResult.combinedOutput)")
+
+        let dmgURL = tempDir.appendingPathComponent("Poptrans-1.0.0-arm64.dmg")
+        let shaURL = tempDir.appendingPathComponent("Poptrans-1.0.0-arm64.dmg.sha256")
+        let dmgScript = Self.repoRoot.appendingPathComponent("scripts/package-dmg.sh")
+        #expect(FileManager.default.fileExists(atPath: dmgScript.path))
+
+        let dmgResult = try runProcess(
+            executable: "/usr/bin/env",
+            arguments: [
+                "bash", dmgScript.path,
+                "--app", appURL.path,
+                "--version", "1.0.0",
+                "--output", dmgURL.path,
+            ]
+        )
+        #expect(dmgResult.exitCode == 0, "package-dmg.sh failed: \(dmgResult.combinedOutput)")
+
+        let fm = FileManager.default
+        #expect(fm.fileExists(atPath: dmgURL.path))
+        #expect(fm.fileExists(atPath: shaURL.path))
+
+        // Verify SHA-256 checksum file validates against the DMG
+        let shasumResult = try runProcess(
+            executable: "/usr/bin/shasum",
+            arguments: ["-a", "256", "-c", shaURL.path],
+            workingDirectory: tempDir
+        )
+        #expect(shasumResult.exitCode == 0, "shasum verification failed: \(shasumResult.combinedOutput)")
+
+        // Mount the DMG read-only and verify its contents and ad-hoc signature
+        let mountPoint = tempDir.appendingPathComponent("mount", isDirectory: true)
+        try fm.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+
+        let attachResult = try runProcess(
+            executable: "/usr/bin/hdiutil",
+            arguments: ["attach", dmgURL.path, "-nobrowse", "-readonly", "-mountpoint", mountPoint.path]
+        )
+        #expect(attachResult.exitCode == 0, "hdiutil attach failed: \(attachResult.combinedOutput)")
+        defer {
+            _ = try? runProcess(
+                executable: "/usr/bin/hdiutil",
+                arguments: ["detach", mountPoint.path, "-force"]
+            )
+        }
+
+        let entries = Set(try fm.contentsOfDirectory(atPath: mountPoint.path).filter { !$0.hasPrefix(".") })
+        #expect(entries == ["Poptrans.app", "Applications"])
+
+        let appsLinkTarget = try fm.destinationOfSymbolicLink(
+            atPath: mountPoint.appendingPathComponent("Applications").path
+        )
+        #expect(appsLinkTarget == "/Applications")
+
+        let mountedAppURL = mountPoint.appendingPathComponent("Poptrans.app")
+        let verifySign = try runProcess(
+            executable: "/usr/bin/codesign",
+            arguments: ["--verify", "--deep", "--strict", mountedAppURL.path]
+        )
+        #expect(verifySign.exitCode == 0, "mounted Poptrans.app failed codesign verify: \(verifySign.combinedOutput)")
+    }
+
+    @Test("scripts/package-dmg.sh --help documents output, version, app, and sign-identity flags")
+    func packageDmgHelpDocumentsFlags() throws {
+        let dmgScript = Self.repoRoot.appendingPathComponent("scripts/package-dmg.sh")
+        let result = try runProcess(
+            executable: "/usr/bin/env",
+            arguments: ["bash", dmgScript.path, "--help"]
+        )
+
+        #expect(result.exitCode == 0)
+        #expect(result.combinedOutput.contains("--output"))
+        #expect(result.combinedOutput.contains("--version"))
+        #expect(result.combinedOutput.contains("--app"))
+        #expect(result.combinedOutput.contains("--sign-identity"))
+    }
+
     // MARK: - Helpers
 
     private struct ProcessOutput {
