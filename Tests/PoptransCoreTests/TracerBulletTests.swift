@@ -132,7 +132,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         var observedStates: [PresentationState] = []
@@ -187,7 +187,7 @@ struct TracerBulletTests {
         env.accessibilitySelection = AccessibilitySelection(text: "代码审查", bounds: nil)
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
 
@@ -227,7 +227,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -262,7 +262,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -305,7 +305,7 @@ struct TracerBulletTests {
         StubURLProtocol.reset()
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -336,7 +336,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
 
@@ -373,7 +373,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -409,7 +409,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(

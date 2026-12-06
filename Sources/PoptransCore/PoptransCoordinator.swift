@@ -22,7 +22,8 @@ public final class PoptransCoordinator {
     public let translationCache: TranslationCache
     public let exclusionStore: ExclusionListStore
 
-    private let translationClient: GoogleTranslationClient
+    public let translationRouter: TranslationRouter
+    public let allowanceStore: CloudTranslationAllowanceStore
     private let selectionCapture: SelectionCaptureService
     private let noiseFilter: SelectionNoiseFilter
     private let anchorCalculator: AnchorCalculator
@@ -38,6 +39,7 @@ public final class PoptransCoordinator {
 
     public init(
         environment: any DesktopEnvironment,
+        allowanceStore: CloudTranslationAllowanceStore = CloudTranslationAllowanceStore(),
         translationClient: GoogleTranslationClient = GoogleTranslationClient(),
         selectionCapture: SelectionCaptureService = SelectionCaptureService(),
         noiseFilter: SelectionNoiseFilter = SelectionNoiseFilter(),
@@ -47,7 +49,8 @@ public final class PoptransCoordinator {
         exclusionStore: ExclusionListStore = ExclusionListStore()
     ) {
         self.environment = environment
-        self.translationClient = translationClient
+        self.allowanceStore = allowanceStore
+        self.translationRouter = TranslationRouter(client: translationClient, allowanceStore: allowanceStore, cache: translationCache)
         self.selectionCapture = selectionCapture
         self.noiseFilter = noiseFilter
         self.anchorCalculator = anchorCalculator
@@ -142,7 +145,7 @@ public final class PoptransCoordinator {
         guard case let .badgeVisible(snapshot, anchor) = state else { return }
         let direction = TranslationDirectionDetector.detect(for: snapshot.text)
 
-        if let cached = translationCache.get(sourceText: snapshot.text, direction: direction) {
+        if let cached = translationRouter.cachedResult(text: snapshot.text, direction: direction) {
             transition(to: .translated(cached, anchor))
             return
         }
@@ -152,6 +155,10 @@ public final class PoptransCoordinator {
 
     public func retryTranslation() async {
         guard case let .error(snapshot, direction, _, anchor) = state else { return }
+        if let cached = translationRouter.cachedResult(text: snapshot.text, direction: direction) {
+            transition(to: .translated(cached, anchor))
+            return
+        }
         await performTranslation(snapshot: snapshot, direction: direction, anchor: anchor)
     }
 
@@ -231,6 +238,8 @@ public final class PoptransCoordinator {
 
     public func shouldShowOnboardingOnLaunch() -> Bool {
         guard environment.isAccessibilityTrusted(), environment.isInputMonitoringTrusted() else { return true }
+        allowanceStore.refresh()
+        guard allowanceStore.snapshot.isAvailable, allowanceStore.snapshot.openingUsageStatus == .confirmed else { return true }
         guard let key = loadSavedAPIKey(), !key.isEmpty else { return true }
         return false
     }
@@ -259,7 +268,7 @@ public final class PoptransCoordinator {
 
     public func testAPIConnectivity(apiKey: String) async -> Result<TranslationResult, TranslationError> {
         do {
-            let result = try await translationClient.testConnectivity(apiKey: apiKey)
+            let result = try await translationRouter.testConnectivity(apiKey: apiKey)
             return .success(result)
         } catch let error as TranslationError {
             return .failure(error)
@@ -310,10 +319,10 @@ public final class PoptransCoordinator {
             return
         }
 
-        let client = translationClient
+        let router = translationRouter
         let task = Task<Void, Never> { [weak self] in
             do {
-                let result = try await client.translate(
+                let result = try await router.translateGoogle(
                     text: snapshot.text,
                     direction: direction,
                     apiKey: apiKey
@@ -324,10 +333,10 @@ public final class PoptransCoordinator {
             } catch is CancellationError {
                 return
             } catch let translationError as TranslationError {
-                guard let self, self.requestGeneration == generation else { return }
+                guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
                 self.transition(to: .error(snapshot, direction, translationError.userMessage, anchor))
             } catch {
-                guard let self, self.requestGeneration == generation else { return }
+                guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
                 self.transition(
                     to: .error(
                         snapshot,
@@ -340,7 +349,11 @@ public final class PoptransCoordinator {
         }
 
         inFlightTask = task
-        await task.value
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private func cancelInFlightCapture() {

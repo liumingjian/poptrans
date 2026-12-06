@@ -231,6 +231,9 @@ struct TranslationCardView: View {
             .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: availableScrollHeight)
 
             HStack {
+                Text(result.engineLabel)
+                    .font(.caption)
+                    .foregroundStyle(ThemeTokens.mutedLabel)
                 Spacer()
                 Button(action: handleCopyTap) {
                     HStack(spacing: 5) {

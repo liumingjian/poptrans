@@ -9,6 +9,7 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
     private var eventMonitor: EventMonitor?
     private var menuBarController: MenuBarController?
     private var workspaceActivationObserver: NSObjectProtocol?
+    private var allowanceRefreshTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -16,6 +17,12 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
 
         let env = LiveDesktopEnvironment()
         let coord = PoptransCoordinator(environment: env)
+        allowanceRefreshTask = Task { @MainActor [weak coord] in
+            while !Task.isCancelled {
+                coord?.allowanceStore.refresh()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         let panel = FloatingPanelController(coordinator: coord)
 
         coord.onStateChange = { [weak panel] state in
@@ -53,6 +60,7 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         eventMonitor?.stop()
+        allowanceRefreshTask?.cancel()
         if let observer = workspaceActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             workspaceActivationObserver = nil
