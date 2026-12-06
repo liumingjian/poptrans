@@ -9,7 +9,7 @@ public enum TranslationDirectionDetector: Sendable {
         var cjkCount = 0
 
         for scalar in text.unicodeScalars {
-            guard isMeaningfulScalar(scalar) else { continue }
+            guard scalar.isPoptransMeaningful else { continue }
             meaningfulCount += 1
             if isCJKUnifiedIdeograph(scalar) {
                 cjkCount += 1
@@ -20,16 +20,6 @@ public enum TranslationDirectionDetector: Sendable {
             return .en
         }
         return .zhCN
-    }
-
-    private static func isMeaningfulScalar(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.properties.generalCategory {
-        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
-             .decimalNumber, .letterNumber, .otherNumber:
-            return true
-        default:
-            return false
-        }
     }
 
     private static func isCJKUnifiedIdeograph(_ scalar: Unicode.Scalar) -> Bool {

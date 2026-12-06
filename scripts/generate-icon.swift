@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 // Renders Poptrans Logo 2 (overlapping `文` / `A` cards on a pearl-white squircle)
 // using the exact 100×100 vector geometry from Sources/Poptrans/LogoArtwork.swift,
 // rasterizes all macOS iconset resolutions, and compiles them into an .icns file via iconutil.
+// Kept intentionally standalone because `#!/usr/bin/env swift` scripts cannot import the
+// `Poptrans` executable target directly; keep vector geometry synced with LogoArtwork.swift.
 
 private func drawLogo2(in ctx: CGContext, pixelSize: Int) {
     let size = CGFloat(pixelSize)

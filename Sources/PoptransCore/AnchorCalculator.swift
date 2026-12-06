@@ -16,8 +16,7 @@ public struct AnchorCalculator: Sendable {
     public func placement(
         for panelSize: CGSize,
         anchor: AnchorRect,
-        screenFrames: [CGRect],
-        preferredSide: PlacementSide = .above
+        screenFrames: [CGRect]
     ) -> AnchorPlacement {
         let idealOriginX = anchor.midX - panelSize.width / 2
         let aboveOriginY = anchor.rect.maxY + Self.anchorGap
@@ -42,31 +41,20 @@ public struct AnchorCalculator: Sendable {
             let spaceAbove = (screen.maxY - verticalPadding) - aboveOriginY
             let spaceBelow = (anchor.rect.minY - Self.anchorGap) - minAllowedY
 
-            switch preferredSide {
-            case .above:
-                if fitsAbove {
-                    resolvedSide = .above
-                } else if fitsBelow {
-                    resolvedSide = .below
-                } else {
-                    resolvedSide = spaceBelow > spaceAbove ? .below : .above
-                }
-            case .below:
-                if fitsBelow {
-                    resolvedSide = .below
-                } else if fitsAbove {
-                    resolvedSide = .above
-                } else {
-                    resolvedSide = spaceAbove > spaceBelow ? .above : .below
-                }
+            if fitsAbove {
+                resolvedSide = .above
+            } else if fitsBelow {
+                resolvedSide = .below
+            } else {
+                resolvedSide = spaceBelow > spaceAbove ? .below : .above
             }
 
             let idealY = resolvedSide == .above ? aboveOriginY : belowOriginY
             resolvedOriginY = min(max(idealY, minAllowedY), maxAllowedY)
         } else {
-            resolvedSide = preferredSide
+            resolvedSide = .above
             resolvedOriginX = idealOriginX
-            resolvedOriginY = preferredSide == .above ? aboveOriginY : belowOriginY
+            resolvedOriginY = aboveOriginY
         }
 
         let frame = CGRect(origin: CGPoint(x: resolvedOriginX, y: resolvedOriginY), size: panelSize)

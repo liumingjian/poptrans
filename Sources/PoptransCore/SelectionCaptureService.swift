@@ -47,6 +47,8 @@ public struct SelectionCaptureService {
         event: SelectionEvent,
         environment: any DesktopEnvironment
     ) async -> (text: String, anchor: AnchorRect)? {
+        guard !Task.isCancelled else { return nil }
+
         if let axSelection = environment.readAccessibilitySelection(),
            !axSelection.text.isEmpty
         {

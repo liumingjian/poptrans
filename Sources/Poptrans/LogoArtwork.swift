@@ -35,6 +35,7 @@ enum LogoArtwork {
             return true
         }
         image.isTemplate = true
+        image.accessibilityDescription = "Poptrans"
         return image
     }
 
