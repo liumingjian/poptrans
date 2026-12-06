@@ -42,6 +42,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func openSettings() {
+        Task { @MainActor in await coordinator.refreshLocalReadiness() }
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

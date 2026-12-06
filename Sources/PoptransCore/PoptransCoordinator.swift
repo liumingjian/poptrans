@@ -24,6 +24,7 @@ public final class PoptransCoordinator {
 
     public let translationRouter: TranslationRouter
     public let allowanceStore: CloudTranslationAllowanceStore
+    public private(set) var localReadiness = LocalTranslationReadiness.checking
     private let selectionCapture: SelectionCaptureService
     private let noiseFilter: SelectionNoiseFilter
     private let anchorCalculator: AnchorCalculator
@@ -41,6 +42,7 @@ public final class PoptransCoordinator {
         environment: any DesktopEnvironment,
         allowanceStore: CloudTranslationAllowanceStore = CloudTranslationAllowanceStore(),
         translationClient: GoogleTranslationClient = GoogleTranslationClient(),
+        localEngine: any LocalTranslationEngine = UnavailableLocalEngine(),
         selectionCapture: SelectionCaptureService = SelectionCaptureService(),
         noiseFilter: SelectionNoiseFilter = SelectionNoiseFilter(),
         anchorCalculator: AnchorCalculator = AnchorCalculator(),
@@ -50,7 +52,7 @@ public final class PoptransCoordinator {
     ) {
         self.environment = environment
         self.allowanceStore = allowanceStore
-        self.translationRouter = TranslationRouter(client: translationClient, allowanceStore: allowanceStore, cache: translationCache)
+        self.translationRouter = TranslationRouter(client: translationClient, allowanceStore: allowanceStore, cache: translationCache, localEngine: localEngine)
         self.selectionCapture = selectionCapture
         self.noiseFilter = noiseFilter
         self.anchorCalculator = anchorCalculator
@@ -238,10 +240,17 @@ public final class PoptransCoordinator {
 
     public func shouldShowOnboardingOnLaunch() -> Bool {
         guard environment.isAccessibilityTrusted(), environment.isInputMonitoringTrusted() else { return true }
+        if localReadiness.isReady { return false }
         allowanceStore.refresh()
-        guard allowanceStore.snapshot.isAvailable, allowanceStore.snapshot.openingUsageStatus == .confirmed else { return true }
+        guard allowanceStore.snapshot.limit > 0, allowanceStore.snapshot.isAvailable, allowanceStore.snapshot.openingUsageStatus == .confirmed else { return true }
         guard let key = loadSavedAPIKey(), !key.isEmpty else { return true }
         return false
+    }
+
+    public func refreshLocalReadiness() async {
+        let readiness = await translationRouter.checkLocalReadiness()
+        guard !Task.isCancelled else { return }
+        localReadiness = readiness
     }
 
     public func loadSavedAPIKey() -> String? {
@@ -303,26 +312,12 @@ public final class PoptransCoordinator {
 
         transition(to: .loading(snapshot, direction, anchor))
 
-        let apiKey: String
-        do {
-            guard let loaded = try environment.loadAPIKey(),
-                  !loaded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else {
-                guard generation == requestGeneration else { return }
-                transition(to: .error(snapshot, direction, TranslationError.missingAPIKey.userMessage, anchor))
-                return
-            }
-            apiKey = loaded
-        } catch {
-            guard generation == requestGeneration else { return }
-            transition(to: .error(snapshot, direction, TranslationError.missingAPIKey.userMessage, anchor))
-            return
-        }
+        let apiKey = loadSavedAPIKey()
 
         let router = translationRouter
         let task = Task<Void, Never> { [weak self] in
             do {
-                let result = try await router.translateGoogle(
+                let result = try await router.translateSelection(
                     text: snapshot.text,
                     direction: direction,
                     apiKey: apiKey

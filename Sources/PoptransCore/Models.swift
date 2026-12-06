@@ -190,7 +190,7 @@ public struct PasteboardSnapshot: Sendable, Equatable {
     public static let empty = PasteboardSnapshot(items: [])
 }
 
-/// Domain errors returned by Google Cloud Translation API v2 requests.
+/// Domain errors returned by the Translation Engines and cloud admission.
 public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
     case missingAPIKey
     case invalidAPIKey
@@ -200,6 +200,11 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
     case networkError(String)
     case httpError(statusCode: Int, message: String?)
     case decodingError
+    case localUnsupportedOS
+    case localUnsupportedLanguages
+    case localModelMissing
+    case localFailure
+    indirect case unavailable(cloud: TranslationError, local: TranslationError)
 
     public var userMessage: String {
         switch self {
@@ -220,6 +225,16 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
                 return "翻译服务错误（HTTP \(statusCode)）：\(message)"
             }
             return "翻译服务返回错误（HTTP \(statusCode)），请重试。"
+        case .localUnsupportedOS:
+            return "Apple 本地翻译需要 macOS 15 或更新版本。"
+        case .localUnsupportedLanguages:
+            return "Apple 本地翻译不支持当前语言。请在设置中检查语言状态。"
+        case .localModelMissing:
+            return "Apple 本地翻译语言尚未就绪，请在设置中下载英语和简体中文。"
+        case .localFailure:
+            return "Apple 本地翻译失败，请在设置中检查语言状态后重试。"
+        case let .unavailable(cloud, local):
+            return cloud.userMessage + "\n" + local.userMessage
         case .decodingError:
             return "无法解析翻译服务响应，请重试。"
         }

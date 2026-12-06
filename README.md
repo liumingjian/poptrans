@@ -1,6 +1,6 @@
 # Poptrans
 
-极简原生 macOS 菜单栏划词翻译工具（Swift / AppKit + SwiftUI），接入用户自备的 Google Cloud Translation API v2（Basic）Key，配置一次后静默常驻菜单栏（`LSUIElement`，无 Dock 图标）。
+极简原生 macOS 菜单栏划词翻译工具（Swift / AppKit + SwiftUI），支持 Google Cloud Translation API v2（Basic）和 Apple 本地翻译，配置一次后静默常驻菜单栏（`LSUIElement`，无 Dock 图标）。
 
 ## v1 核心特性
 
@@ -9,15 +9,26 @@
 - **混合选区捕获（ADR 0001）**：优先通过 macOS Accessibility 直接读取选区与坐标（零剪贴板操作）；在 VS Code、Antigravity、Sublime Text 等不暴露 `AXSelectedText` 的编辑器中，自动备份剪贴板、模拟 `⌘C` 读取，并以 `org.nspasteboard.TransientType` / `org.nspasteboard.ConcealedType` 标记还原，避免污染 Raycast / Alfred / Paste 等剪贴板历史工具。
 - **零干扰自动消退**：未点击的 Trigger Badge 在按键、滚轮、外部点击、切换应用或 3.5 秒无操作后立即隐藏；展开的 Translation Card 仅响应外部点击或 `Esc` 关闭，且智能避开屏幕顶部菜单栏与多显示器边界。
 - **纯内存缓存**：最多保留 100 条会话级 LRU **Translation Cache**，重复划选同一文本零网络请求，不落盘。
-- **克制的控制面**：菜单栏固定 5 项（`暂停/恢复 Poptrans`、`屏蔽/取消屏蔽 "<当前应用>"`、`开机自动启动`、`设置…`、`退出 Poptrans`）；设置窗口仅保留 3 项（API Key 与连通性测试、屏蔽应用列表、辅助功能权限实时状态）。
+- **克制的控制面**：菜单栏固定 5 项（`暂停/恢复 Poptrans`、`屏蔽/取消屏蔽 "<当前应用>"`、`开机自动启动`、`设置…`、`退出 Poptrans`）；设置窗口支持翻译引擎、云端额度、屏蔽应用和系统权限。
 
 ## 前置要求
 
 1. **系统版本**：macOS 14.0+（Apple Silicon；若从源码构建需已安装 Xcode Command Line Tools / Swift 6+）。
-2. **Google Cloud Translation API v2 Key**：
+2. **翻译引擎**：macOS 15 或更新版本可使用 Apple 本地翻译。macOS 14 需要 Google Cloud Translation API v2 Key。
+3. **Google Cloud Translation API v2 Key（可选）**：
    - 在 [Google Cloud Console](https://console.cloud.google.com/) 启用 **Cloud Translation API**。
    - 前往 **APIs & Services → Credentials** 创建 API Key（建议在 Key 限制中仅允许 Cloud Translation API）。
    - 首次启动 Poptrans 时会自动打开设置窗口，将 Key 粘贴保存至 macOS 登录钥匙串，并点击 **测试连接** 验证网络与系统代理连通性。
+
+## 准备 Apple 本地翻译
+
+1. 在 macOS 15 或更新版本上打开 Poptrans 设置。
+2. 在「Apple 本地翻译」中点击「下载英语和简体中文」，允许系统下载语言模型。
+3. 等待两个翻译方向均显示「已下载」。
+4. 如需仅使用本地翻译，将 Google 每月额度设为 0，或清除 Google API Key。无需配置 Google 账户。
+5. 开启辅助功能与输入监控权限后，即可划词翻译。译文卡片底部显示「Apple 本地翻译」。
+
+已下载的英语和简体中文模型可在没有网络时使用。若模型未就绪，划词翻译会提示打开设置。macOS 15 的系统翻译 API 无法禁止模型就绪检查之后被移除时出现下载确认。macOS 26 或更新版本使用仅限已安装模型的会话。
 
 ## 安装方式
 
@@ -94,7 +105,7 @@ POPTRANS_SIGN_IDENTITY="Your Local Cert Name" ./scripts/install.sh
 
 ## 实机验收清单
 
-安装后，在设置窗口保存 API Key 并测试连接。通过「隐私与安全性」分别开启 **辅助功能** 和 **输入监控**。如果 macOS 要求退出重开，请重新启动 Poptrans。完成配置后，建议按以下清单做一次端到端验收：
+安装后，在设置窗口准备 Apple 本地翻译，或保存 API Key 并测试连接。通过「隐私与安全性」分别开启 **辅助功能** 和 **输入监控**。如果 macOS 要求退出重开，请重新启动 Poptrans。完成配置后，建议按以下清单做一次端到端验收：
 
 - [ ] **菜单栏静默运行**：无 Dock 图标，菜单栏显示 Logo 2 单色模板图标，展开严格 5 项菜单。
 - [ ] **原生与编辑器划词**：在 **Typora**（Accessibility 直读）、**VS Code**、**Antigravity**、**Sublime Text**（瞬态剪贴板回退）中拖选/双击英文与中文，Trigger Badge 与 Translation Card 锚点准确、方向自动切换、一键复制仅复制译文。

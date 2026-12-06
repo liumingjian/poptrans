@@ -35,6 +35,10 @@ struct SettingsView: View {
 
                 Divider()
 
+                AppleTranslationSettingsView(coordinator: coordinator)
+
+                Divider()
+
                 exclusionListSection
 
                 Divider()
@@ -58,6 +62,7 @@ struct SettingsView: View {
         .task {
             while !Task.isCancelled {
                 coordinator.allowanceStore.refresh()
+                await coordinator.refreshLocalReadiness()
                 let trusted = coordinator.environment.isAccessibilityTrusted()
                 let becameTrusted = !isAccessibilityTrusted && trusted
                 isAccessibilityTrusted = trusted
@@ -84,7 +89,7 @@ struct SettingsView: View {
                     .font(.headline)
                 Text(
                     coordinator.shouldShowOnboardingOnLaunch()
-                        ? "完成翻译额度、API Key 和系统权限配置后，即可使用划词翻译。"
+                        ? "准备 Apple 本地翻译或配置 Google 翻译，并授予系统权限。"
                         : "配置已就绪，Poptrans 会在非屏蔽应用中自动响应划词翻译。"
                 )
                 .font(.caption)
