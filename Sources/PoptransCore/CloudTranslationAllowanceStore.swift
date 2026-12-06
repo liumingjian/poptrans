@@ -56,6 +56,7 @@ public final class CloudTranslationAllowanceStore {
         var openingUsage: Int
         var reserved: Int
         var status: OpeningUsageStatus
+        var didShowFallbackNotice: Bool? = nil
 
         var isValid: Bool {
             (1...9999).contains(period / 100) && (1...12).contains(period % 100)
@@ -158,6 +159,26 @@ public final class CloudTranslationAllowanceStore {
         var next = record
         next.reserved += count
         try commit(next)
+    }
+
+    /// Claim the first automatic allowance switch after a successful Apple result.
+    /// The optional persisted field also accepts records from earlier versions.
+    func claimFallbackNotice(error: CloudAllowanceError, nextReset: Date) -> String? {
+        refresh()
+        guard healthy, snapshot.nextReset == nextReset, record.didShowFallbackNotice != true else { return nil }
+        let message: String
+        switch error {
+        case .exhausted:
+            message = "本月 Google 额度已用完，已切换到 Apple 本地翻译。"
+        case let .insufficientRemaining(remaining):
+            message = "本次翻译超过 Google 剩余的 \(remaining) 个字符，已使用 Apple 本地翻译。"
+        default:
+            return nil
+        }
+        var next = record
+        next.didShowFallbackNotice = true
+        try? commit(next)
+        return message
     }
 
     private func commit(_ next: Record) throws {

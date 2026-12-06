@@ -276,7 +276,7 @@ struct TracerBulletTests {
         }
         #expect(snapshot.text == "Resilience")
         #expect(direction == .zhCN)
-        #expect(message == TranslationError.timeout.userMessage)
+        #expect(message == TranslationError.unavailable(cloud: .timeout, local: .localUnsupportedOS).userMessage)
         #expect(anchor == AnchorRect(rect: anchorBounds))
 
         // Retry succeeds
@@ -423,6 +423,6 @@ struct TracerBulletTests {
         }
         #expect(snapshot.text == "Unauthorized")
         #expect(direction == .zhCN)
-        #expect(message == TranslationError.invalidAPIKey.userMessage)
+        #expect(message == TranslationError.unavailable(cloud: .invalidAPIKey, local: .localUnsupportedOS).userMessage)
     }
 }

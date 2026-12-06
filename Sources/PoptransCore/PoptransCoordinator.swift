@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Core `@MainActor` state machine coordinating Selection Capture, Trigger Badge,
-/// Google Cloud Translation v2 requests, Translation Card state, and Dismissal Events.
+/// Translation Engine requests, Translation Card state, and Dismissal Events.
 @Observable
 @MainActor
 public final class PoptransCoordinator {
@@ -90,6 +90,11 @@ public final class PoptransCoordinator {
             return nil
         }
 
+        if case .loading = state {
+            cancelInFlightTranslation()
+            transition(to: .idle)
+        }
+
         captureGeneration &+= 1
         let generation = captureGeneration
         nextCaptureTaskID &+= 1
@@ -147,20 +152,11 @@ public final class PoptransCoordinator {
         guard case let .badgeVisible(snapshot, anchor) = state else { return }
         let direction = TranslationDirectionDetector.detect(for: snapshot.text)
 
-        if let cached = translationRouter.cachedResult(text: snapshot.text, direction: direction) {
-            transition(to: .translated(cached, anchor))
-            return
-        }
-
         await performTranslation(snapshot: snapshot, direction: direction, anchor: anchor)
     }
 
     public func retryTranslation() async {
         guard case let .error(snapshot, direction, _, anchor) = state else { return }
-        if let cached = translationRouter.cachedResult(text: snapshot.text, direction: direction) {
-            transition(to: .translated(cached, anchor))
-            return
-        }
         await performTranslation(snapshot: snapshot, direction: direction, anchor: anchor)
     }
 
@@ -306,6 +302,11 @@ public final class PoptransCoordinator {
         direction: TranslationDirection,
         anchor: AnchorRect
     ) async {
+        guard !Task.isCancelled else { return }
+        if let cached = translationRouter.cachedResult(text: snapshot.text, direction: direction) {
+            transition(to: .translated(cached, anchor))
+            return
+        }
         cancelInFlightTranslation()
         requestGeneration &+= 1
         let generation = requestGeneration
@@ -326,7 +327,8 @@ public final class PoptransCoordinator {
                 self.translationCache.set(result)
                 self.transition(to: .translated(result, anchor))
             } catch is CancellationError {
-                return
+                guard let self, self.requestGeneration == generation else { return }
+                self.transition(to: .idle)
             } catch let translationError as TranslationError {
                 guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
                 self.transition(to: .error(snapshot, direction, translationError.userMessage, anchor))

@@ -45,5 +45,5 @@ The monthly amount of source text that Poptrans permits the cloud **Translation 
 _Avoid_: Account balance, free words
 
 **Local Fallback**:
-The use of the local **Translation Engine** when the cloud **Translation Engine** is unavailable or a **Selection** would exceed the **Cloud Translation Allowance**.
+The use of the local **Translation Engine** when the cloud **Translation Engine** fails or cannot admit a complete **Selection** under the **Cloud Translation Allowance**. A matching **Translation Cache** result takes priority. Each uncached **Selection** permits one attempt per engine. Cancellation stops the request.
 _Avoid_: Account rotation, downgrade

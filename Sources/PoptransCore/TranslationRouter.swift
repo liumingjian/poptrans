@@ -31,7 +31,9 @@ public final class TranslationRouter {
             throw TranslationError.cloudAllowance(error)
         }
         try Task.checkCancellation()
-        return try await client.translate(text: text, direction: direction, apiKey: apiKey)
+        let result = try await client.translate(text: text, direction: direction, apiKey: apiKey)
+        try Task.checkCancellation()
+        return result
     }
 
     public func checkLocalReadiness() async -> LocalTranslationReadiness {
@@ -39,27 +41,31 @@ public final class TranslationRouter {
     }
 
     public func translateSelection(text: String, direction: TranslationDirection, apiKey: String?) async throws -> TranslationResult {
+        try Task.checkCancellation()
+        if let cached = cachedResult(text: text, direction: direction) { return cached }
         do {
             return try await translateGoogle(text: text, direction: direction, apiKey: apiKey ?? "")
         } catch let cloudError as TranslationError {
-            switch cloudError {
-            case .missingAPIKey, .cloudAllowance:
-                try Task.checkCancellation()
-                return try await translateLocal(text: text, direction: direction, cloudError: cloudError)
-            default:
-                throw cloudError
-            }
+            try Task.checkCancellation()
+            return try await translateLocal(text: text, direction: direction, cloudError: cloudError)
         }
     }
 
     private func translateLocal(text: String, direction: TranslationDirection, cloudError: TranslationError) async throws -> TranslationResult {
+        let nextReset = allowanceStore.snapshot.nextReset
         do {
             let readiness = await localEngine.checkReadiness()
             try Task.checkCancellation()
             if let error = readiness.status(for: direction).error { throw error }
             let translated = try await localEngine.translate(text: text, direction: direction)
             try Task.checkCancellation()
-            return TranslationResult(sourceText: text, translatedText: translated, direction: direction, engine: .apple)
+            let notice: String?
+            if case let .cloudAllowance(error) = cloudError {
+                notice = allowanceStore.claimFallbackNotice(error: error, nextReset: nextReset)
+            } else {
+                notice = nil
+            }
+            return TranslationResult(sourceText: text, translatedText: translated, direction: direction, engine: .apple, allowanceFallbackNotice: notice)
         } catch {
             try Task.checkCancellation()
             throw TranslationError.unavailable(cloud: cloudError, local: error as? TranslationError ?? .localFailure)

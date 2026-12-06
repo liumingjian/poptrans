@@ -520,3 +520,247 @@ extension CacheAndReadingTests {
         #expect(coordinator.allowanceStore.snapshot.used == 18)
     }
 }
+
+extension CacheAndReadingTests {
+    @MainActor
+    @Test("Cloud timeout falls back once, preserves attribution, and allows Google on a later cache miss")
+    func transientCloudFallback() async throws {
+        let env = FakeDesktopEnvironment()
+        let local = FakeLocalEngine()
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed(),
+            translationClient: GoogleTranslationClient(session: CacheTestURLProtocol.makeSession()), localEngine: local)
+        CacheTestURLProtocol.setHandler { _ in throw URLError(.timedOut) }
+        await selectAndTranslate("Transient outage", coordinator: coordinator, env: env)
+        guard case let .translated(result, _) = coordinator.state else {
+            Issue.record("Expected Apple result after timeout")
+            return
+        }
+        #expect(result.engine == .apple)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(local.requests == [.zhCN])
+        #expect(coordinator.allowanceStore.snapshot.used == 16)
+        await selectAndTranslate("Transient outage", coordinator: coordinator, env: env)
+        guard case let .translated(cached, _) = coordinator.state else {
+            Issue.record("Expected cached Apple result")
+            return
+        }
+        #expect(cached.engineLabel == "Apple 本地翻译 · 缓存")
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(local.requests == [.zhCN])
+        installEchoTranslator()
+        await selectAndTranslate("Cloud is back", coordinator: coordinator, env: env)
+        guard case let .translated(recovered, _) = coordinator.state else {
+            Issue.record("Expected Google result")
+            return
+        }
+        #expect(recovered.engine == .google)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(local.requests == [.zhCN])
+    }
+}
+
+extension CacheAndReadingTests {
+    @MainActor
+    @Test("Allowance fallback notice distinguishes oversized Selection, persists across relaunch, and resets with the billing month")
+    func monthlyFallbackNotice() async throws {
+        let env = FakeDesktopEnvironment()
+        let local = FakeLocalEngine()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("poptrans-notice-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var now = try #require(ISO8601DateFormatter().date(from: "2026-01-31T20:00:00Z"))
+        let allowance = CloudTranslationAllowanceStore(fileURL: url, now: { now })
+        try allowance.setOpeningUsage(0)
+        try allowance.setLimit(10)
+        installEchoTranslator()
+        let client = GoogleTranslationClient(session: CacheTestURLProtocol.makeSession())
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: allowance, translationClient: client, localEngine: local)
+        await selectAndTranslate("Oversized selection", coordinator: coordinator, env: env)
+        guard case let .translated(oversized, _) = coordinator.state else {
+            Issue.record("Expected local translation")
+            return
+        }
+        #expect(oversized.allowanceFallbackNotice?.contains("10") == true)
+        #expect(!allowance.snapshot.isExhausted)
+        await selectAndTranslate("Oversized selection", coordinator: coordinator, env: env)
+        guard case let .translated(cached, _) = coordinator.state else {
+            Issue.record("Expected cached local translation")
+            return
+        }
+        #expect(cached.allowanceFallbackNotice == nil)
+        #expect(CacheTestURLProtocol.recordedRequests.isEmpty)
+
+        // Reopening the app in the same billing month must not repeat the notice.
+        let reopened = CloudTranslationAllowanceStore(fileURL: url, now: { now })
+        let next = PoptransCoordinator(environment: env, allowanceStore: reopened, translationClient: client, localEngine: local)
+        await selectAndTranslate("Still oversized", coordinator: next, env: env)
+        guard case let .translated(repeated, _) = next.state else {
+            Issue.record("Expected local translation after relaunch")
+            return
+        }
+        #expect(repeated.allowanceFallbackNotice == nil)
+        await selectAndTranslate("012345678a", coordinator: next, env: env)
+        #expect(reopened.snapshot.isExhausted)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        await selectAndTranslate("Exhausted", coordinator: next, env: env)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        now = try #require(ISO8601DateFormatter().date(from: "2026-02-01T08:00:01Z"))
+        await selectAndTranslate("New month!", coordinator: next, env: env)
+        guard case let .translated(cloud, _) = next.state else {
+            Issue.record("Expected Google in new billing month")
+            return
+        }
+        #expect(cloud.engine == .google)
+        #expect(reopened.snapshot.isExhausted)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 2)
+        await selectAndTranslate("New limit reached", coordinator: next, env: env)
+        guard case let .translated(exhausted, _) = next.state else {
+            Issue.record("Expected Apple after new month exhausted")
+            return
+        }
+        #expect(exhausted.allowanceFallbackNotice?.contains("已用完") == true)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 2)
+    }
+}
+
+extension CacheAndReadingTests {
+    @MainActor
+    @Test("Network and Google service errors trigger exactly one local attempt")
+    func cloudErrorsFallBack() async throws {
+        for code in [0, 401, 403, 429, 500, 200] {
+            let env = FakeDesktopEnvironment()
+            let local = FakeLocalEngine()
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed(),
+                translationClient: GoogleTranslationClient(session: CacheTestURLProtocol.makeSession()), localEngine: local)
+            CacheTestURLProtocol.setHandler { request in
+                if code == 0 { throw URLError(.notConnectedToInternet) }
+                return StubURLProtocol.makeJSONResponse(url: request.url!, statusCode: code, body: "{}")
+            }
+            await selectAndTranslate("Cloud failure", coordinator: coordinator, env: env)
+            guard case let .translated(result, _) = coordinator.state else {
+                Issue.record("Expected Apple result for \(code)")
+                continue
+            }
+            #expect(result.engine == .apple)
+            #expect(local.requests == [.zhCN])
+            #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+            #expect(coordinator.allowanceStore.snapshot.used == 13)
+        }
+    }
+
+    @MainActor
+    @Test("Failed local attempt explains both errors, then Retry obeys exhausted allowance")
+    func retryCannotBypassExhaustion() async throws {
+        let env = FakeDesktopEnvironment()
+        let local = FakeLocalEngine()
+        local.handler = { _, _ in throw TranslationError.localFailure }
+        let allowance = CloudTranslationAllowanceStore.testConfirmed()
+        try allowance.setLimit(5)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: allowance,
+            translationClient: GoogleTranslationClient(session: CacheTestURLProtocol.makeSession()), localEngine: local)
+        CacheTestURLProtocol.setHandler { request in
+            StubURLProtocol.makeJSONResponse(url: request.url!, statusCode: 429, body: "{}")
+        }
+        await selectAndTranslate("Hello", coordinator: coordinator, env: env)
+        guard case let .error(_, _, message, _) = coordinator.state else {
+            Issue.record("Expected combined error")
+            return
+        }
+        #expect(message == TranslationError.unavailable(cloud: .quotaExceeded, local: .localFailure).userMessage)
+        #expect(local.requests == [.zhCN])
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(allowance.snapshot.isExhausted)
+        #expect(await coordinator.testAPIConnectivity(apiKey: "stub-key") == .failure(.cloudAllowance(.exhausted)))
+        #expect(local.requests == [.zhCN])
+
+        local.readiness = .unsupportedOS
+        await coordinator.retryTranslation()
+        guard case let .error(_, _, retryMessage, _) = coordinator.state else {
+            Issue.record("Expected unsupported OS error")
+            return
+        }
+        #expect(retryMessage == TranslationError.unavailable(cloud: .cloudAllowance(.exhausted), local: .localUnsupportedOS).userMessage)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        local.readiness = LocalTranslationReadiness(englishToChinese: .installed, chineseToEnglish: .installed)
+        local.handler = nil
+        await coordinator.retryTranslation()
+        guard case let .translated(result, _) = coordinator.state else {
+            Issue.record("Expected local recovery")
+            return
+        }
+        #expect(result.engine == .apple)
+        #expect(result.allowanceFallbackNotice?.contains("已用完") == true)
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(local.requests == [.zhCN, .zhCN])
+    }
+
+    @MainActor
+    @Test("Superseded cloud request cannot begin fallback or replace a newer local result")
+    func supersededCloudCannotFallback() async throws {
+        let env = FakeDesktopEnvironment()
+        let local = FakeLocalEngine()
+        let allowance = CloudTranslationAllowanceStore.testConfirmed()
+        try allowance.setLimit(13)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: allowance,
+            translationClient: GoogleTranslationClient(session: CacheTestURLProtocol.makeSession()), localEngine: local)
+        let finishCloud = DispatchSemaphore(value: 0)
+        CacheTestURLProtocol.setHandler { _ in
+            _ = finishCloud.wait(timeout: .now() + 5)
+            throw URLError(.notConnectedToInternet)
+        }
+
+        env.accessibilitySelection = AccessibilitySelection(text: "Old selection")
+        await coordinator.handleSelectionEvent(SelectionEvent(trigger: .drag, mouseLocation: .zero))
+        let first = Task { await coordinator.triggerBadgeClicked() }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(2)
+        while CacheTestURLProtocol.recordedRequests.isEmpty && clock.now < deadline {
+            await Task.yield()
+        }
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(allowance.snapshot.isExhausted)
+        // Concurrent Settings connection test shares the already-reserved allowance.
+        #expect(await coordinator.testAPIConnectivity(apiKey: "stub-key") == .failure(.cloudAllowance(.exhausted)))
+        await selectAndTranslate("New selection", coordinator: coordinator, env: env)
+        guard case let .translated(result, _) = coordinator.state else {
+            finishCloud.signal()
+            await first.value
+            Issue.record("Expected newer local result")
+            return
+        }
+        #expect(result.sourceText == "New selection")
+        #expect(result.engine == .apple)
+        finishCloud.signal()
+        await first.value
+        #expect(local.requests == [.zhCN])
+        #expect(CacheTestURLProtocol.recordedRequests.count == 1)
+        #expect(coordinator.state == .translated(result, .point(CGPoint(x: 200, y: 500))))
+        #expect(coordinator.translationCache.get(sourceText: "Old selection", direction: .zhCN) == nil)
+        #expect(allowance.snapshot.used == 13)
+    }
+}
+
+extension CacheAndReadingTests {
+    @MainActor
+    @Test("Unreadable allowance disables Google and permits whole Selection local fallback")
+    func failedAdmissionFallsBack() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("poptrans-corrupt-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("invalid".utf8).write(to: url)
+        let allowance = CloudTranslationAllowanceStore(fileURL: url)
+        let env = FakeDesktopEnvironment()
+        let local = FakeLocalEngine()
+        installEchoTranslator()
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: allowance,
+            translationClient: GoogleTranslationClient(session: CacheTestURLProtocol.makeSession()), localEngine: local)
+        await selectAndTranslate("Entire Selection", coordinator: coordinator, env: env)
+        guard case let .translated(result, _) = coordinator.state else {
+            Issue.record("Expected Apple translation when allowance is unreadable")
+            return
+        }
+        #expect(result.sourceText == "Entire Selection")
+        #expect(result.engine == .apple)
+        #expect(!allowance.snapshot.isAvailable)
+        #expect(CacheTestURLProtocol.recordedRequests.isEmpty)
+        #expect(local.requests == [.zhCN])
+    }
+}
