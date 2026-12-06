@@ -62,6 +62,7 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
 
         Task { @MainActor in
             await coord.refreshLocalReadiness()
+            coord.allowanceStore.refresh()
             if coord.shouldShowOnboardingOnLaunch() {
                 menuBar.openSettings()
             }

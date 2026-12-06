@@ -19,7 +19,7 @@ public final class PoptransCoordinator {
     public var onStateChange: (@MainActor (PresentationState) -> Void)?
 
     public let environment: any DesktopEnvironment
-    public let translationCache: TranslationCache
+    public var translationCache: TranslationCache { translationRouter.cache }
     public let exclusionStore: ExclusionListStore
 
     public let translationRouter: TranslationRouter
@@ -57,7 +57,6 @@ public final class PoptransCoordinator {
         self.noiseFilter = noiseFilter
         self.anchorCalculator = anchorCalculator
         self.dismissalPolicy = dismissalPolicy
-        self.translationCache = translationCache
         self.exclusionStore = exclusionStore
         self.exclusionStore.load(from: environment)
     }
@@ -237,7 +236,6 @@ public final class PoptransCoordinator {
     public func shouldShowOnboardingOnLaunch() -> Bool {
         guard environment.isAccessibilityTrusted(), environment.isInputMonitoringTrusted() else { return true }
         if localReadiness.isReady { return false }
-        allowanceStore.refresh()
         guard allowanceStore.snapshot.limit > 0, allowanceStore.snapshot.isAvailable, allowanceStore.snapshot.openingUsageStatus == .confirmed else { return true }
         guard let key = loadSavedAPIKey(), !key.isEmpty else { return true }
         return false
@@ -303,28 +301,25 @@ public final class PoptransCoordinator {
         anchor: AnchorRect
     ) async {
         guard !Task.isCancelled else { return }
-        if let cached = translationRouter.cachedResult(text: snapshot.text, direction: direction) {
-            transition(to: .translated(cached, anchor))
-            return
-        }
         cancelInFlightTranslation()
         requestGeneration &+= 1
         let generation = requestGeneration
 
+        let translate: @MainActor (String?) async throws -> TranslationResult
+        switch translationRouter.prepareSelection(text: snapshot.text, direction: direction) {
+        case let .cached(result):
+            transition(to: .translated(result, anchor))
+            return
+        case let .uncached(operation):
+            translate = operation
+        }
         transition(to: .loading(snapshot, direction, anchor))
-
         let apiKey = loadSavedAPIKey()
 
-        let router = translationRouter
         let task = Task<Void, Never> { [weak self] in
             do {
-                let result = try await router.translateSelection(
-                    text: snapshot.text,
-                    direction: direction,
-                    apiKey: apiKey
-                )
+                let result = try await translate(apiKey)
                 guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
-                self.translationCache.set(result)
                 self.transition(to: .translated(result, anchor))
             } catch is CancellationError {
                 guard let self, self.requestGeneration == generation else { return }

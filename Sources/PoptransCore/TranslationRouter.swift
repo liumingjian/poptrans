@@ -15,12 +15,22 @@ public final class TranslationRouter {
         self.cache = cache
     }
 
-    public func cachedResult(text: String, direction: TranslationDirection) -> TranslationResult? {
-        guard let result = cache.get(sourceText: text, direction: direction) else { return nil }
-        return result.asCached()
+    enum SelectionRoute {
+        case cached(TranslationResult)
+        case uncached(@MainActor (String?) async throws -> TranslationResult)
     }
 
-    public func translateGoogle(text: String, direction: TranslationDirection, apiKey: String) async throws -> TranslationResult {
+    /// Resolve the cache synchronously so a cache hit can skip the loading state.
+    func prepareSelection(text: String, direction: TranslationDirection) -> SelectionRoute {
+        if let result = cache.get(sourceText: text, direction: direction) {
+            return .cached(result.asCached())
+        }
+        return .uncached { apiKey in
+            try await self.translateUncachedSelection(text: text, direction: direction, apiKey: apiKey)
+        }
+    }
+
+    private func translateGoogle(text: String, direction: TranslationDirection, apiKey: String) async throws -> TranslationResult {
         try Task.checkCancellation()
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TranslationError.missingAPIKey
@@ -40,15 +50,18 @@ public final class TranslationRouter {
         await localEngine.checkReadiness()
     }
 
-    public func translateSelection(text: String, direction: TranslationDirection, apiKey: String?) async throws -> TranslationResult {
+    private func translateUncachedSelection(text: String, direction: TranslationDirection, apiKey: String?) async throws -> TranslationResult {
         try Task.checkCancellation()
-        if let cached = cachedResult(text: text, direction: direction) { return cached }
+        let result: TranslationResult
         do {
-            return try await translateGoogle(text: text, direction: direction, apiKey: apiKey ?? "")
+            result = try await translateGoogle(text: text, direction: direction, apiKey: apiKey ?? "")
         } catch let cloudError as TranslationError {
             try Task.checkCancellation()
-            return try await translateLocal(text: text, direction: direction, cloudError: cloudError)
+            result = try await translateLocal(text: text, direction: direction, cloudError: cloudError)
         }
+        try Task.checkCancellation()
+        cache.set(result)
+        return result
     }
 
     private func translateLocal(text: String, direction: TranslationDirection, cloudError: TranslationError) async throws -> TranslationResult {

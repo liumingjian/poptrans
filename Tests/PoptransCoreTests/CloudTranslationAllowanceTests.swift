@@ -131,3 +131,26 @@ extension CloudTranslationAllowanceTests {
         #expect(store.snapshot.used == 100)
     }
 }
+
+extension CloudTranslationAllowanceTests {
+    @Test("Two running stores cannot reserve the same remaining allowance or overwrite usage")
+    func sharedFileAdmissions() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("allowance.json")
+        let first = CloudTranslationAllowanceStore(fileURL: url)
+        try first.setOpeningUsage(0)
+        try first.setLimit(10)
+        let second = CloudTranslationAllowanceStore(fileURL: url)
+        try first.reserve(text: "123456")
+        #expect(throws: CloudAllowanceError.insufficientRemaining(4)) {
+            try second.reserve(text: "123456")
+        }
+        try second.setLimit(20)
+        try first.reserve(text: "1234567890")
+        second.refresh()
+        #expect(second.snapshot.limit == 20)
+        #expect(second.snapshot.used == 16)
+        #expect(CloudTranslationAllowanceStore(fileURL: url).snapshot.used == 16)
+    }
+}
