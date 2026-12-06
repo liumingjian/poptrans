@@ -211,9 +211,10 @@ struct TranslationCardView: View {
             fontSize: Self.translatedFontSize,
             lineSpacing: Self.translatedLineSpacing
         )
+        let noticeHeight = result.allowanceFallbackNotice == nil ? CGFloat.zero : 48
         let availableScrollHeight = max(
             72,
-            ThemeTokens.cardMaxHeight - estimatedSourceHeight - 1 - Self.translationBandChromeHeight
+            ThemeTokens.cardMaxHeight - estimatedSourceHeight - 1 - Self.translationBandChromeHeight - noticeHeight
         )
         let naturalHeight = max(24, ceil(translatedMetrics.fullHeight) + 2)
         let idealHeight = min(naturalHeight, availableScrollHeight)
@@ -230,6 +231,13 @@ struct TranslationCardView: View {
                     .textSelection(.enabled)
             }
             .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: availableScrollHeight)
+
+            if let notice = result.allowanceFallbackNotice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(ThemeTokens.mutedLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             HStack {
                 Text(result.engineLabel)

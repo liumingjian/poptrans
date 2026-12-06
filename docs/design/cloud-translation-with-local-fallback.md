@@ -101,3 +101,17 @@ To verify this integration on a supported Mac:
 8. If the models are not installed, check that a Selection shows an error with a Settings action.
 
 Automated coordinator tests cover the adapter boundary. Real system downloads and offline translation require a user-approved manual session. They have not been verified by these tests.
+
+### Full routing and allowance acceptance
+
+The Translation Card displays one automatic allowance fallback notice per billing month when Apple returns a successful result after Google admission rejects an oversized Selection or reports exhaustion. Settings continues to display exhausted status. The notice state persists with the allowance record and resets at the next Pacific billing month. Cache hits retain the Translation Engine label and omit the earlier notice.
+
+The coordinator regression suite uses simulated Google responses, local results, persistent temporary allowance records, and an injected clock. It verifies the exact admission boundary, failed admission, network and service failures, cancellation, cache attribution, Retry, the Google-only connection test, and recovery when the billing month advances.
+
+The following acceptance checks require a user-approved interactive session and remain pending.
+
+- On a supported Mac, prepare the two language models in Settings. Disconnect the network and verify translation in both directions.
+- Exercise an oversized Selection and an exhausted positive allowance. Verify the distinct first notice, engine attribution, and ongoing Settings status.
+- Test missing-model recovery through the Settings action, followed by a successful local translation.
+- With the local signing certificate, record the allowance usage and desktop permission state. Reinstall the signed app. Verify that the usage estimate and permissions persist.
+- On macOS 14, verify that an exhausted allowance produces an actionable error.

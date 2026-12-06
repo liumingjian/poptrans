@@ -51,7 +51,7 @@ struct CloudAllowanceSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if usage.isExhausted {
-                    Text("本月 Google 翻译额度已用完。")
+                    Text("本月 Google 翻译额度已用完，后续未缓存请求仅允许本地翻译。")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } else if usage.isNearLimit {

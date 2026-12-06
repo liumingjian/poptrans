@@ -135,15 +135,17 @@ public struct TranslationResult: Sendable, Equatable {
 
     public let engine: TranslationEngine
     public let isCached: Bool
+    public let allowanceFallbackNotice: String?
 
     public var engineLabel: String { engine.label + (isCached ? " · 缓存" : "") }
 
-    public init(sourceText: String, translatedText: String, direction: TranslationDirection, engine: TranslationEngine = .google, isCached: Bool = false) {
+    public init(sourceText: String, translatedText: String, direction: TranslationDirection, engine: TranslationEngine = .google, isCached: Bool = false, allowanceFallbackNotice: String? = nil) {
         self.sourceText = sourceText
         self.translatedText = translatedText
         self.direction = direction
         self.engine = engine
         self.isCached = isCached
+        self.allowanceFallbackNotice = allowanceFallbackNotice
     }
 
     public func asCached() -> TranslationResult {
