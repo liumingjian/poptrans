@@ -84,3 +84,20 @@ Apple processes translation content on the device. After the required languages 
 - [Cloud Translation quotas and limits](https://docs.cloud.google.com/translate/quotas)
 - [Apple TranslationSession](https://developer.apple.com/documentation/translation/translationsession)
 - [Apple language preparation](https://developer.apple.com/documentation/translation/translating-text-within-your-app)
+
+### Apple Translation integration and manual acceptance
+
+The application uses Apple's language availability API on macOS 15 and newer. Settings shows readiness in both directions. Only an explicit download action in Settings calls `prepareTranslation()`. On macOS 26 and newer, the installed-language session cannot request downloads. On macOS 15, the attached Translation Card uses `translationTask` and checks the language pair immediately before translation. If the system removes a model between the check and translation, Apple's macOS 15 public API can still present a download prompt.
+
+To verify this integration on a supported Mac:
+
+1. Open Settings and click **下载英语和简体中文**. Accept the system download prompt.
+2. Wait for both directions to display **已下载**.
+3. Set the Cloud Translation Allowance to zero. Note the current usage.
+4. Disconnect from the network.
+5. Select an English sentence and translate it. Select a Chinese sentence and translate it.
+6. Check both results for the **Apple 本地翻译** label. Check that cloud usage does not change.
+7. Translate either Selection again. Check the cache label and try the copy action.
+8. If the models are not installed, check that a Selection shows an error with a Settings action.
+
+Automated coordinator tests cover the adapter boundary. Real system downloads and offline translation require a user-approved manual session. They have not been verified by these tests.

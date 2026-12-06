@@ -317,7 +317,7 @@ struct TracerBulletTests {
             Issue.record("Expected .error state when API key is missing, got \(coordinator.state)")
             return
         }
-        #expect(message == TranslationError.missingAPIKey.userMessage)
+        #expect(message == TranslationError.unavailable(cloud: .missingAPIKey, local: .localUnsupportedOS).userMessage)
         #expect(StubURLProtocol.recordedRequests.isEmpty)
     }
 

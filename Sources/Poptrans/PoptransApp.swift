@@ -16,14 +16,20 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = Self.makeMainMenu()
 
         let env = LiveDesktopEnvironment()
-        let coord = PoptransCoordinator(environment: env)
+        let localEngine: any LocalTranslationEngine
+        if #available(macOS 15, *) {
+            localEngine = AppleTranslationEngine()
+        } else {
+            localEngine = UnavailableLocalEngine()
+        }
+        let coord = PoptransCoordinator(environment: env, localEngine: localEngine)
         allowanceRefreshTask = Task { @MainActor [weak coord] in
             while !Task.isCancelled {
                 coord?.allowanceStore.refresh()
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        let panel = FloatingPanelController(coordinator: coord)
+        let panel = FloatingPanelController(coordinator: coord, localEngine: localEngine)
 
         coord.onStateChange = { [weak panel] state in
             panel?.update(for: state)
@@ -45,6 +51,7 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
         let menuBar = MenuBarController(coordinator: coord) { [weak monitor] in
             monitor?.restartIfNeededForAccessibility()
         }
+        panel.onOpenSettings = { [weak menuBar] in menuBar?.openSettings() }
         startObservingActiveApplication(coordinator: coord, menuBar: menuBar, eventMonitor: monitor)
 
         self.environment = env
@@ -53,8 +60,11 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
         self.eventMonitor = monitor
         self.menuBarController = menuBar
 
-        if coord.shouldShowOnboardingOnLaunch() {
-            menuBar.openSettings()
+        Task { @MainActor in
+            await coord.refreshLocalReadiness()
+            if coord.shouldShowOnboardingOnLaunch() {
+                menuBar.openSettings()
+            }
         }
     }
 

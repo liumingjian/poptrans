@@ -433,7 +433,7 @@ extension CacheAndReadingTests {
             Issue.record("Expected oversized Selection error")
             return
         }
-        #expect(message == CloudAllowanceError.insufficientRemaining(100).localizedDescription)
+        #expect(message == TranslationError.unavailable(cloud: .cloudAllowance(.insufficientRemaining(100)), local: .localUnsupportedOS).userMessage)
         await coordinator.retryTranslation()
         #expect(CacheTestURLProtocol.recordedRequests.isEmpty)
 

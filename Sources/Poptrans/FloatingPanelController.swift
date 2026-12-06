@@ -36,9 +36,15 @@ private final class NonActivatingPanel: NSPanel {
 private struct PaddedCardPanelView: View {
     let cardView: TranslationCardView
     let shadowInset: CGFloat
+    let localEngine: any LocalTranslationEngine
 
     var body: some View {
         cardView.padding(shadowInset)
+            .background {
+                if #available(macOS 15, *), let engine = localEngine as? AppleTranslationEngine {
+                    AppleTranslationTaskHost(engine: engine)
+                }
+            }
     }
 }
 
@@ -50,6 +56,8 @@ final class FloatingPanelController {
     private static let cardShadowInset: CGFloat = 44
 
     private let coordinator: PoptransCoordinator
+    private let localEngine: any LocalTranslationEngine
+    var onOpenSettings: (() -> Void)?
     private let panel: NonActivatingPanel
     private var visibleContentFrame: CGRect?
 
@@ -59,8 +67,9 @@ final class FloatingPanelController {
     private var activeCardSourceText: String?
     private var isCardSourceExpanded = false
 
-    init(coordinator: PoptransCoordinator) {
+    init(coordinator: PoptransCoordinator, localEngine: any LocalTranslationEngine) {
         self.coordinator = coordinator
+        self.localEngine = localEngine
         self.panel = NonActivatingPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -165,7 +174,8 @@ final class FloatingPanelController {
                 arrowOffsetX: placement.arrowOffsetX,
                 isSourceExpanded: isCardSourceExpanded
             ),
-            shadowInset: Self.cardShadowInset
+            shadowInset: Self.cardShadowInset,
+            localEngine: localEngine
         )
 
         cardHostingView = present(
@@ -259,6 +269,9 @@ final class FloatingPanelController {
                 Task { @MainActor in
                     await coordinator?.retryTranslation()
                 }
+            },
+            onOpenSettings: { [weak self] in
+                self?.onOpenSettings?()
             },
             onCopy: { [weak coordinator] in
                 _ = coordinator?.copyTranslatedText()

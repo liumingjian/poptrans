@@ -25,6 +25,7 @@ struct TranslationCardView: View {
     let isSourceExpanded: Bool
     let onToggleSourceExpanded: () -> Void
     let onRetry: () -> Void
+    let onOpenSettings: () -> Void
     let onCopy: () -> Void
 
     @ViewState private var isExpandHovered = false
@@ -269,19 +270,24 @@ struct TranslationCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button(action: onRetry) {
-                Text("重试")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.vertical, 5)
-                    .padding(.horizontal, 11)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
-                    )
+            VStack(spacing: 8) {
+                Button(action: onRetry) {
+                    Text("重试")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 11)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
+                        )
+                }
+                .buttonStyle(.plain)
+                .onHover { isRetryHovered = $0 }
+                Button("设置…", action: onOpenSettings)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
             }
-            .buttonStyle(.plain)
-            .onHover { isRetryHovered = $0 }
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
