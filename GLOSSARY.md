@@ -35,3 +35,15 @@ _Avoid_: Language pair, routing rule
 **Translation Cache**:
 An in-memory, session-only store of up to 100 recent **Selection** translations that avoids redundant API calls and persists nothing to disk.
 _Avoid_: History, log, database
+
+**Translation Engine**:
+A service that translates a **Selection** in its **Translation Direction**. Poptrans supports Google Cloud Translation as the cloud engine and Apple Translation as the local engine.
+_Avoid_: Account, API Key
+
+**Cloud Translation Allowance**:
+The monthly amount of source text that Poptrans permits the cloud **Translation Engine** to translate.
+_Avoid_: Account balance, free words
+
+**Local Fallback**:
+The use of the local **Translation Engine** when the cloud **Translation Engine** fails or cannot admit a complete **Selection** under the **Cloud Translation Allowance**. A matching **Translation Cache** result takes priority. Each uncached **Selection** permits one attempt per engine. Cancellation stops the request.
+_Avoid_: Account rotation, downgrade

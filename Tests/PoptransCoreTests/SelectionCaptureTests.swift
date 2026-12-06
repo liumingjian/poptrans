@@ -23,7 +23,7 @@ struct SelectionCaptureTests {
             ]),
         ])
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         await coordinator.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 300, y: 430))
         )
@@ -66,7 +66,7 @@ struct SelectionCaptureTests {
             ])
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         let mousePoint = CGPoint(x: 520, y: 380)
 
         for trigger in [SelectionTriggerKind.drag, .doubleClick, .tripleClick] {
@@ -110,7 +110,7 @@ struct SelectionCaptureTests {
             fake.currentPasteboardPlainText = "Electron editor selection"
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         let mousePoint = CGPoint(x: 240, y: 610)
         await coordinator.handleSelectionEvent(
             SelectionEvent(trigger: .doubleClick, mouseLocation: mousePoint)
@@ -144,7 +144,7 @@ struct SelectionCaptureTests {
         // onSimulateCopy does NOT increment changeCount (e.g., dragging empty canvas or scrollbar)
         env.onSimulateCopy = { _ in }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         await coordinator.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 310, y: 290))
         )
@@ -180,7 +180,7 @@ struct SelectionCaptureTests {
             ])
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         await coordinator.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 100, y: 200))
         )
@@ -214,7 +214,7 @@ struct SelectionCaptureTests {
             }
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         await coordinator.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 410, y: 520))
         )
@@ -249,7 +249,7 @@ struct SelectionCaptureTests {
             runningTask?.cancel()
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         let task = Task { @MainActor in
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 200, y: 300))
@@ -284,7 +284,7 @@ struct SelectionCaptureTests {
         let session = URLSession(configuration: config)
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: session)
         )
         let anchorPoint = CGPoint(x: 330, y: 440)
@@ -374,7 +374,7 @@ struct SelectionCaptureTests {
             bounds: CGRect(x: 100, y: 300, width: 200, height: 20)
         )
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         coordinator.handleDismissal(.keyPress)
         coordinator.handleDismissal(.keyPress)
 
@@ -410,7 +410,7 @@ struct SelectionCaptureTests {
         for raw in noisyInputs {
             let env = FakeDesktopEnvironment()
             env.accessibilitySelection = AccessibilitySelection(text: raw)
-            let coordinator = PoptransCoordinator(environment: env)
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
 
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 120, y: 220))
@@ -433,7 +433,7 @@ struct SelectionCaptureTests {
             fake.currentPasteboardPlainText = " a "
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         await coordinator.handleSelectionEvent(
             SelectionEvent(trigger: .doubleClick, mouseLocation: CGPoint(x: 120, y: 220))
         )
@@ -451,7 +451,7 @@ struct SelectionCaptureTests {
         let tooLong = String(repeating: "a", count: 5_001)
         let envTooLong = FakeDesktopEnvironment()
         envTooLong.accessibilitySelection = AccessibilitySelection(text: tooLong)
-        let coordTooLong = PoptransCoordinator(environment: envTooLong)
+        let coordTooLong = PoptransCoordinator(environment: envTooLong, allowanceStore: .testConfirmed())
         await coordTooLong.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 100, y: 100))
         )
@@ -461,7 +461,7 @@ struct SelectionCaptureTests {
         let exactLimit = String(repeating: "a", count: 5_000)
         let envLimit = FakeDesktopEnvironment()
         envLimit.accessibilitySelection = AccessibilitySelection(text: "  \(exactLimit)\n")
-        let coordLimit = PoptransCoordinator(environment: envLimit)
+        let coordLimit = PoptransCoordinator(environment: envLimit, allowanceStore: .testConfirmed())
         await coordLimit.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 100, y: 100))
         )
@@ -474,7 +474,7 @@ struct SelectionCaptureTests {
         for valid in ["Go", "AI", "你好", "中文", "v2", "  OK  "] {
             let env = FakeDesktopEnvironment()
             env.accessibilitySelection = AccessibilitySelection(text: valid)
-            let coordinator = PoptransCoordinator(environment: env)
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .doubleClick, mouseLocation: CGPoint(x: 50, y: 50))
             )
@@ -527,7 +527,7 @@ struct SelectionCaptureTests {
         for raw in pureNumbers {
             let env = FakeDesktopEnvironment()
             env.accessibilitySelection = AccessibilitySelection(text: raw)
-            let coordinator = PoptransCoordinator(environment: env)
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .doubleClick, mouseLocation: CGPoint(x: 200, y: 200))
             )
@@ -546,7 +546,7 @@ struct SelectionCaptureTests {
             fake.currentPasteboardChangeCount += 1
             fake.currentPasteboardPlainText = "1,234.56"
         }
-        let fallbackCoord = PoptransCoordinator(environment: env)
+        let fallbackCoord = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         await fallbackCoord.handleSelectionEvent(
             SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 200, y: 200))
         )
@@ -572,7 +572,7 @@ struct SelectionCaptureTests {
         for valid in validSelections {
             let envValid = FakeDesktopEnvironment()
             envValid.accessibilitySelection = AccessibilitySelection(text: valid)
-            let coordinator = PoptransCoordinator(environment: envValid)
+            let coordinator = PoptransCoordinator(environment: envValid, allowanceStore: .testConfirmed())
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 150, y: 150))
             )
@@ -604,7 +604,7 @@ struct SelectionCaptureTests {
         for raw in pureURLs {
             let env = FakeDesktopEnvironment()
             env.accessibilitySelection = AccessibilitySelection(text: raw)
-            let coordinator = PoptransCoordinator(environment: env)
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .tripleClick, mouseLocation: CGPoint(x: 260, y: 310))
             )
@@ -621,7 +621,7 @@ struct SelectionCaptureTests {
         for valid in validSelectionsWithURLs {
             let env = FakeDesktopEnvironment()
             env.accessibilitySelection = AccessibilitySelection(text: valid)
-            let coordinator = PoptransCoordinator(environment: env)
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
             await coordinator.handleSelectionEvent(
                 SelectionEvent(trigger: .drag, mouseLocation: CGPoint(x: 260, y: 310))
             )
@@ -677,7 +677,7 @@ struct SelectionCaptureTests {
             }
         }
 
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
         let doubleClickPoint = CGPoint(x: 300, y: 400)
         let tripleClickPoint = CGPoint(x: 302, y: 400)
 
@@ -772,7 +772,7 @@ struct SelectionCaptureTests {
             base.currentPasteboardChangeCount = 20
 
             let env = ControllableSleepDesktopEnvironment(wrapping: base)
-            let coordinator = PoptransCoordinator(environment: env)
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
 
             let captureTask = Task { @MainActor in
                 await coordinator.handleSelectionEvent(
@@ -829,7 +829,7 @@ struct SelectionCaptureTests {
     func synchronousDismissAfterEnqueuePreventsCapture() async {
         let env = FakeDesktopEnvironment()
         env.accessibilitySelection = AccessibilitySelection(text: "Must never appear")
-        let coordinator = PoptransCoordinator(environment: env)
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
 
         coordinator.enqueueSelectionEvent(
             SelectionEvent(trigger: .doubleClick, mouseLocation: CGPoint(x: 150, y: 250))

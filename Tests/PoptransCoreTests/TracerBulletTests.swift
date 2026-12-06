@@ -132,7 +132,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         var observedStates: [PresentationState] = []
@@ -187,7 +187,7 @@ struct TracerBulletTests {
         env.accessibilitySelection = AccessibilitySelection(text: "代码审查", bounds: nil)
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
 
@@ -227,7 +227,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -262,7 +262,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -276,7 +276,7 @@ struct TracerBulletTests {
         }
         #expect(snapshot.text == "Resilience")
         #expect(direction == .zhCN)
-        #expect(message == TranslationError.timeout.userMessage)
+        #expect(message == TranslationError.unavailable(cloud: .timeout, local: .localUnsupportedOS).userMessage)
         #expect(anchor == AnchorRect(rect: anchorBounds))
 
         // Retry succeeds
@@ -305,7 +305,7 @@ struct TracerBulletTests {
         StubURLProtocol.reset()
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -317,7 +317,7 @@ struct TracerBulletTests {
             Issue.record("Expected .error state when API key is missing, got \(coordinator.state)")
             return
         }
-        #expect(message == TranslationError.missingAPIKey.userMessage)
+        #expect(message == TranslationError.unavailable(cloud: .missingAPIKey, local: .localUnsupportedOS).userMessage)
         #expect(StubURLProtocol.recordedRequests.isEmpty)
     }
 
@@ -336,7 +336,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
 
@@ -373,7 +373,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -409,7 +409,7 @@ struct TracerBulletTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: StubURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -423,6 +423,6 @@ struct TracerBulletTests {
         }
         #expect(snapshot.text == "Unauthorized")
         #expect(direction == .zhCN)
-        #expect(message == TranslationError.invalidAPIKey.userMessage)
+        #expect(message == TranslationError.unavailable(cloud: .invalidAPIKey, local: .localUnsupportedOS).userMessage)
     }
 }

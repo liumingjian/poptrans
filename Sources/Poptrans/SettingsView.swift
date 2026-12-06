@@ -2,10 +2,7 @@ import AppKit
 import PoptransCore
 import SwiftUI
 
-/// Minimal Settings & First-Run Onboarding window containing strictly three essentials:
-/// 1. Google Cloud Translation API Key (macOS Login Keychain) + live connectivity test
-/// 2. Exclusion List viewer & remover
-/// 3. Live Accessibility and Input Monitoring permission status + shortcuts to System Settings
+/// Settings and first-run onboarding for translation, exclusions, and permissions.
 struct SettingsView: View {
     let coordinator: PoptransCoordinator
     var onAccessibilityGranted: (@MainActor () -> Void)? = nil
@@ -24,25 +21,35 @@ struct SettingsView: View {
     @ViewState private var isInputMonitoringTrusted: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            headerSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headerSection
 
-            Divider()
+                Divider()
 
-            apiKeySection
+                apiKeySection
 
-            Divider()
+                Divider()
 
-            exclusionListSection
+                CloudAllowanceSettingsView(store: coordinator.allowanceStore)
 
-            Divider()
+                Divider()
 
-            accessibilitySection
+                AppleTranslationSettingsView(coordinator: coordinator)
 
-            inputMonitoringSection
+                Divider()
+
+                exclusionListSection
+
+                Divider()
+
+                accessibilitySection
+
+                inputMonitoringSection
+            }
+            .padding(20)
         }
-        .padding(20)
-        .frame(width: 460)
+        .frame(width: 460, height: 680)
         .onAppear {
             apiKeyInput = coordinator.loadSavedAPIKey() ?? ""
             let trusted = coordinator.environment.isAccessibilityTrusted()
@@ -54,6 +61,8 @@ struct SettingsView: View {
         }
         .task {
             while !Task.isCancelled {
+                coordinator.allowanceStore.refresh()
+                await coordinator.refreshLocalReadiness()
                 let trusted = coordinator.environment.isAccessibilityTrusted()
                 let becameTrusted = !isAccessibilityTrusted && trusted
                 isAccessibilityTrusted = trusted
@@ -80,7 +89,7 @@ struct SettingsView: View {
                     .font(.headline)
                 Text(
                     coordinator.shouldShowOnboardingOnLaunch()
-                        ? "完成 API Key、辅助功能和输入监控配置后，即可静默驻留菜单栏。"
+                        ? "准备 Apple 本地翻译或配置 Google 翻译，并授予系统权限。"
                         : "配置已就绪，Poptrans 会在非屏蔽应用中自动响应划词翻译。"
                 )
                 .font(.caption)
