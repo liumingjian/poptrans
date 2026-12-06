@@ -12,6 +12,7 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        NSApp.mainMenu = Self.makeMainMenu()
 
         let env = LiveDesktopEnvironment()
         let coord = PoptransCoordinator(environment: env)
@@ -23,9 +24,7 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
 
         let monitor = EventMonitor(
             onSelectionEvent: { [weak coord] event in
-                Task { @MainActor in
-                    await coord?.handleSelectionEvent(event)
-                }
+                coord?.enqueueSelectionEvent(event)
             },
             onDismissalEvent: { [weak coord] dismissal in
                 coord?.handleDismissal(dismissal)
@@ -36,8 +35,10 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
         )
         monitor.start()
 
-        let menuBar = MenuBarController(coordinator: coord)
-        startObservingActiveApplication(coordinator: coord, menuBar: menuBar)
+        let menuBar = MenuBarController(coordinator: coord) { [weak monitor] in
+            monitor?.restartIfNeededForAccessibility()
+        }
+        startObservingActiveApplication(coordinator: coord, menuBar: menuBar, eventMonitor: monitor)
 
         self.environment = env
         self.coordinator = coord
@@ -60,13 +61,14 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
 
     private func startObservingActiveApplication(
         coordinator: PoptransCoordinator,
-        menuBar: MenuBarController
+        menuBar: MenuBarController,
+        eventMonitor: EventMonitor
     ) {
         workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
-        ) { [weak coordinator, weak menuBar] notification in
+        ) { [weak coordinator, weak menuBar, weak eventMonitor] notification in
             let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let identity = app.flatMap { runningApp -> AppIdentity? in
                 guard let bundleID = runningApp.bundleIdentifier else { return nil }
@@ -76,10 +78,45 @@ final class PoptransAppDelegate: NSObject, NSApplicationDelegate {
                 )
             }
             MainActor.assumeIsolated {
+                eventMonitor?.restartIfNeededForAccessibility()
                 coordinator?.handleActiveApplicationChanged(identity)
                 menuBar?.refreshAppearance()
             }
         }
+    }
+
+    /// Installs a minimal standard Edit main menu so `⌘C`/`⌘V`/`⌘X`/`⌘A`/`⌘Z`/`⇧⌘Z` work
+    /// reliably in `LSUIElement` accessory mode (Translation Card partial copy and Settings input).
+    private static func makeMainMenu() -> NSMenu {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        appMenuItem.submenu = NSMenu(title: "Poptrans")
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(
+            withTitle: "Undo",
+            action: Selector(("undo:")),
+            keyEquivalent: "z"
+        )
+        let redoItem = NSMenuItem(
+            title: "Redo",
+            action: Selector(("redo:")),
+            keyEquivalent: "z"
+        )
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        return mainMenu
     }
 }
 

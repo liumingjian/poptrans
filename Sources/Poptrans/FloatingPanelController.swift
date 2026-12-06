@@ -2,8 +2,9 @@ import AppKit
 import PoptransCore
 import SwiftUI
 
-/// Borderless, non-activating floating panel that never steals focus from the active editor
-/// while still supporting clicks and partial text selection inside the Translation Card.
+/// Borderless, non-activating floating panel that never steals activation from the foreground app
+/// while still becoming key on click so partial text selection + `⌘C` inside the Translation Card
+/// routes through the responder chain and Edit menu cleanly.
 private final class NonActivatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -12,6 +13,32 @@ private final class NonActivatingPanel: NSPanel {
     /// `visibleFrame`; allow transparent shadow padding to extend freely without AppKit shifting the frame.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, !becomesKeyOnlyIfNeeded, !isKeyWindow {
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) {
+            return true
+        }
+        if NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
+        return false
+    }
+}
+
+private struct PaddedCardPanelView: View {
+    let cardView: TranslationCardView
+    let shadowInset: CGFloat
+
+    var body: some View {
+        cardView.padding(shadowInset)
     }
 }
 
@@ -25,6 +52,12 @@ final class FloatingPanelController {
     private let coordinator: PoptransCoordinator
     private let panel: NonActivatingPanel
     private var visibleContentFrame: CGRect?
+
+    private var cardHostingView: NSHostingView<PaddedCardPanelView>?
+    private var currentCardState: PresentationState?
+    private var currentCardAnchor: AnchorRect?
+    private var activeCardSourceText: String?
+    private var isCardSourceExpanded = false
 
     init(coordinator: PoptransCoordinator) {
         self.coordinator = coordinator
@@ -69,12 +102,15 @@ final class FloatingPanelController {
 
     func hide() {
         visibleContentFrame = nil
+        resetCardPresentationState()
         panel.orderOut(nil)
     }
 
     // MARK: - Presentation
 
     private func showBadge(anchor: AnchorRect) {
+        resetCardPresentationState()
+
         let bodySize = CGSize(width: ThemeTokens.badgeDiameter, height: ThemeTokens.badgeDiameter)
         let placement = coordinator.placement(for: bodySize, anchor: anchor)
 
@@ -85,47 +121,32 @@ final class FloatingPanelController {
         }
         .padding(Self.badgeShadowInset)
 
-        let hostingView = NSHostingView(rootView: badgeView)
-        let arrowProtrusion = ThemeTokens.arrowHeight - ThemeTokens.arrowOverlap
-        let totalWidth = bodySize.width + Self.badgeShadowInset * 2
-        let totalHeight = bodySize.height + arrowProtrusion + Self.badgeShadowInset * 2
-
-        let windowOriginX = placement.frame.minX - Self.badgeShadowInset
-        let windowOriginY: CGFloat
-        switch placement.side {
-        case .above:
-            windowOriginY = placement.frame.minY - arrowProtrusion - Self.badgeShadowInset
-        case .below:
-            windowOriginY = placement.frame.minY - Self.badgeShadowInset
-        }
-
-        let windowFrame = CGRect(
-            x: round(windowOriginX),
-            y: round(windowOriginY),
-            width: ceil(totalWidth),
-            height: ceil(totalHeight)
+        _ = present(
+            content: badgeView,
+            bodySize: bodySize,
+            placement: placement,
+            shadowInset: Self.badgeShadowInset,
+            becomesKeyOnlyIfNeeded: true
         )
-
-        visibleContentFrame = CGRect(
-            x: placement.frame.minX,
-            y: placement.side == .above ? placement.frame.minY - arrowProtrusion : placement.frame.minY,
-            width: bodySize.width,
-            height: bodySize.height + arrowProtrusion
-        )
-
-        panel.contentView = hostingView
-        panel.setFrame(windowFrame, display: true)
-        panel.orderFrontRegardless()
     }
 
     private func showCard(state: PresentationState, anchor: AnchorRect) {
+        let nextSourceText = Self.sourceText(for: state)
+        if nextSourceText != activeCardSourceText {
+            activeCardSourceText = nextSourceText
+            isCardSourceExpanded = false
+        }
+        currentCardState = state
+        currentCardAnchor = anchor
+
         let arrowProtrusion = ThemeTokens.arrowHeight - ThemeTokens.arrowOverlap
 
-        // Measure intrinsic height first with default placement
+        // Measure intrinsic height using the current expansion state
         let probeView = makeCardView(
             state: state,
             side: .above,
-            arrowOffsetX: ThemeTokens.cardWidth / 2
+            arrowOffsetX: ThemeTokens.cardWidth / 2,
+            isSourceExpanded: isCardSourceExpanded
         )
         let probeHost = NSHostingView(rootView: probeView)
         probeHost.layoutSubtreeIfNeeded()
@@ -137,28 +158,56 @@ final class FloatingPanelController {
         let bodySize = CGSize(width: ThemeTokens.cardWidth, height: bodyHeight)
 
         let placement = coordinator.placement(for: bodySize, anchor: anchor)
-        let cardView = makeCardView(
-            state: state,
-            side: placement.side,
-            arrowOffsetX: placement.arrowOffsetX
+        let cardContent = PaddedCardPanelView(
+            cardView: makeCardView(
+                state: state,
+                side: placement.side,
+                arrowOffsetX: placement.arrowOffsetX,
+                isSourceExpanded: isCardSourceExpanded
+            ),
+            shadowInset: Self.cardShadowInset
         )
-        .padding(Self.cardShadowInset)
 
-        let hostingView = NSHostingView(rootView: cardView)
-        let windowOriginX = placement.frame.minX - Self.cardShadowInset
+        cardHostingView = present(
+            content: cardContent,
+            bodySize: bodySize,
+            placement: placement,
+            shadowInset: Self.cardShadowInset,
+            becomesKeyOnlyIfNeeded: false,
+            reuseHostingView: cardHostingView
+        )
+    }
+
+    private func toggleCardSourceExpansion() {
+        guard let state = currentCardState, let anchor = currentCardAnchor else { return }
+        isCardSourceExpanded.toggle()
+        showCard(state: state, anchor: anchor)
+    }
+
+    @discardableResult
+    private func present<Content: View>(
+        content: Content,
+        bodySize: CGSize,
+        placement: AnchorPlacement,
+        shadowInset: CGFloat,
+        becomesKeyOnlyIfNeeded: Bool,
+        reuseHostingView: NSHostingView<Content>? = nil
+    ) -> NSHostingView<Content> {
+        let arrowProtrusion = ThemeTokens.arrowHeight - ThemeTokens.arrowOverlap
+        let windowOriginX = placement.frame.minX - shadowInset
         let windowOriginY: CGFloat
         switch placement.side {
         case .above:
-            windowOriginY = placement.frame.minY - arrowProtrusion - Self.cardShadowInset
+            windowOriginY = placement.frame.minY - arrowProtrusion - shadowInset
         case .below:
-            windowOriginY = placement.frame.minY - Self.cardShadowInset
+            windowOriginY = placement.frame.minY - shadowInset
         }
 
         let windowFrame = CGRect(
             x: round(windowOriginX),
             y: round(windowOriginY),
-            width: ceil(bodySize.width + Self.cardShadowInset * 2),
-            height: ceil(bodySize.height + arrowProtrusion + Self.cardShadowInset * 2)
+            width: ceil(bodySize.width + shadowInset * 2),
+            height: ceil(bodySize.height + arrowProtrusion + shadowInset * 2)
         )
 
         visibleContentFrame = CGRect(
@@ -168,20 +217,44 @@ final class FloatingPanelController {
             height: bodySize.height + arrowProtrusion
         )
 
-        panel.contentView = hostingView
+        let hostingView: NSHostingView<Content>
+        if let existing = reuseHostingView, panel.contentView === existing {
+            existing.rootView = content
+            hostingView = existing
+        } else {
+            let created = NSHostingView(rootView: content)
+            panel.contentView = created
+            hostingView = created
+        }
+
+        panel.becomesKeyOnlyIfNeeded = becomesKeyOnlyIfNeeded
         panel.setFrame(windowFrame, display: true)
         panel.orderFrontRegardless()
+        return hostingView
+    }
+
+    private func resetCardPresentationState() {
+        cardHostingView = nil
+        currentCardState = nil
+        currentCardAnchor = nil
+        activeCardSourceText = nil
+        isCardSourceExpanded = false
     }
 
     private func makeCardView(
         state: PresentationState,
         side: PlacementSide,
-        arrowOffsetX: CGFloat
+        arrowOffsetX: CGFloat,
+        isSourceExpanded: Bool
     ) -> TranslationCardView {
         TranslationCardView(
             state: state,
             side: side,
             arrowOffsetX: arrowOffsetX,
+            isSourceExpanded: isSourceExpanded,
+            onToggleSourceExpanded: { [weak self] in
+                self?.toggleCardSourceExpansion()
+            },
             onRetry: { [weak coordinator] in
                 Task { @MainActor in
                     await coordinator?.retryTranslation()
@@ -191,5 +264,14 @@ final class FloatingPanelController {
                 _ = coordinator?.copyTranslatedText()
             }
         )
+    }
+
+    private static func sourceText(for state: PresentationState) -> String? {
+        switch state {
+        case let .loading(snapshot, _, _): snapshot.text
+        case let .translated(result, _): result.sourceText
+        case let .error(snapshot, _, _, _): snapshot.text
+        case .badgeVisible, .idle: nil
+        }
     }
 }

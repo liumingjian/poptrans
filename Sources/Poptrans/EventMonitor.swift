@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import ApplicationServices
 import CoreGraphics
 import Foundation
 import PoptransCore
@@ -19,6 +20,7 @@ final class EventMonitor {
     private var localMonitorToken: Any?
     private var workspaceObservers: [NSObjectProtocol] = []
 
+    private var isRunning = false
     private var mouseDownLocation: CGPoint?
     private var mouseDownInsideOwnWindow = false
 
@@ -34,6 +36,7 @@ final class EventMonitor {
 
     func start() {
         stop()
+        isRunning = true
 
         if !installCGEventTap() {
             installNSEventGlobalFallback()
@@ -74,6 +77,9 @@ final class EventMonitor {
     }
 
     func stop() {
+        isRunning = false
+        mouseDownLocation = nil
+        mouseDownInsideOwnWindow = false
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             runLoopSource = nil
@@ -95,6 +101,17 @@ final class EventMonitor {
             workspaceCenter.removeObserver(observer)
         }
         workspaceObservers.removeAll()
+    }
+
+    /// Upgrades from the `NSEvent` global monitor fallback to a full `CGEventTap` once
+    /// macOS Accessibility permission is granted. Idempotent when already using `CGEventTap`.
+    @discardableResult
+    func restartIfNeededForAccessibility() -> Bool {
+        guard isRunning, eventTap == nil, AXIsProcessTrusted() else {
+            return false
+        }
+        start()
+        return eventTap != nil
     }
 
     // MARK: - CGEventTap

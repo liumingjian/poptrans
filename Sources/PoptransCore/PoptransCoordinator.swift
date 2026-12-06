@@ -19,13 +19,19 @@ public final class PoptransCoordinator {
     public var onStateChange: (@MainActor (PresentationState) -> Void)?
 
     public let environment: any DesktopEnvironment
-    public let translationClient: GoogleTranslationClient
-    public let selectionCapture: SelectionCaptureService
-    public let noiseFilter: SelectionNoiseFilter
-    public let anchorCalculator: AnchorCalculator
-    public let dismissalPolicy: DismissalPolicy
     public let translationCache: TranslationCache
     public let exclusionStore: ExclusionListStore
+
+    private let translationClient: GoogleTranslationClient
+    private let selectionCapture: SelectionCaptureService
+    private let noiseFilter: SelectionNoiseFilter
+    private let anchorCalculator: AnchorCalculator
+    private let dismissalPolicy: DismissalPolicy
+
+    private var captureGeneration: UInt64 = 0
+    private var nextCaptureTaskID: UInt64 = 0
+    private var activeCaptureTaskID: UInt64 = 0
+    private var inFlightCaptureTask: Task<Void, Never>?
 
     private var requestGeneration: UInt64 = 0
     private var inFlightTask: Task<Void, Never>?
@@ -53,26 +59,81 @@ public final class PoptransCoordinator {
 
     // MARK: - Selection Capture & Trigger Badge
 
+    /// Enqueues a mouse-up selection event synchronously on `@MainActor`, cancelling any in-flight
+    /// capture and serializing the next capture until the previous one cleanly finishes restoring the clipboard.
+    public func enqueueSelectionEvent(_ event: SelectionEvent) {
+        _ = startSelectionCaptureTask(for: event)
+    }
+
     public func handleSelectionEvent(_ event: SelectionEvent) async {
-        guard !event.isFromOwnWindow else { return }
+        guard let task = startSelectionCaptureTask(for: event) else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func startSelectionCaptureTask(for event: SelectionEvent) -> Task<Void, Never>? {
+        guard !event.isFromOwnWindow else { return nil }
 
         let ownBundleID = environment.ownBundleIdentifier()
         let frontmost = environment.frontmostApplication()
         exclusionStore.recordActiveApp(frontmost, ownBundleID: ownBundleID)
 
         guard !exclusionStore.shouldSuppress(app: frontmost, ownBundleID: ownBundleID) else {
-            return
+            return nil
         }
 
-        guard let captured = await selectionCapture.capture(event: event, environment: environment),
-              let cleanedText = noiseFilter.normalizeAndValidate(captured.text)
-        else {
-            return
+        captureGeneration &+= 1
+        let generation = captureGeneration
+        nextCaptureTaskID &+= 1
+        let taskID = nextCaptureTaskID
+
+        let previousCapture = inFlightCaptureTask
+        previousCapture?.cancel()
+
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            defer {
+                if let self, self.activeCaptureTaskID == taskID {
+                    self.inFlightCaptureTask = nil
+                }
+            }
+
+            if let previousCapture {
+                await previousCapture.value
+            }
+
+            guard let self,
+                  self.captureGeneration == generation,
+                  !Task.isCancelled
+            else {
+                return
+            }
+
+            let currentOwnBundleID = self.environment.ownBundleIdentifier()
+            let currentFrontmost = self.environment.frontmostApplication()
+            guard !self.exclusionStore.shouldSuppress(app: currentFrontmost, ownBundleID: currentOwnBundleID) else {
+                return
+            }
+
+            guard let captured = await self.selectionCapture.capture(event: event, environment: self.environment),
+                  self.captureGeneration == generation,
+                  !Task.isCancelled,
+                  !self.exclusionStore.shouldSuppress(app: currentFrontmost, ownBundleID: currentOwnBundleID),
+                  let cleanedText = self.noiseFilter.normalizeAndValidate(captured.text)
+            else {
+                return
+            }
+
+            self.cancelInFlightTranslation()
+            let snapshot = SelectionSnapshot(text: cleanedText, sourceApp: currentFrontmost)
+            self.transition(to: .badgeVisible(snapshot, captured.anchor))
         }
 
-        cancelInFlightTranslation()
-        let snapshot = SelectionSnapshot(text: cleanedText, sourceApp: frontmost)
-        transition(to: .badgeVisible(snapshot, captured.anchor))
+        activeCaptureTaskID = taskID
+        inFlightCaptureTask = task
+        return task
     }
 
     // MARK: - Translation & Retry
@@ -97,11 +158,15 @@ public final class PoptransCoordinator {
     // MARK: - Dismissal & Copy
 
     public func handleDismissal(_ event: DismissalEvent) {
+        if event != .idleTimeout {
+            cancelInFlightCapture()
+        }
         guard dismissalPolicy.shouldDismiss(state: state, on: event) else { return }
         dismiss()
     }
 
     public func dismiss() {
+        cancelInFlightCapture()
         cancelInFlightTranslation()
         dismissalPolicy.cancelPendingTimer(environment: environment)
         transition(to: .idle)
@@ -185,10 +250,6 @@ public final class PoptransCoordinator {
         }
     }
 
-    public var isLaunchAtLoginEnabled: Bool {
-        environment.isLaunchAtLoginEnabled()
-    }
-
     @discardableResult
     public func toggleLaunchAtLogin() throws -> Bool {
         let nextValue = !environment.isLaunchAtLoginEnabled()
@@ -211,14 +272,12 @@ public final class PoptransCoordinator {
 
     public func placement(
         for panelSize: CGSize,
-        anchor: AnchorRect,
-        preferredSide: PlacementSide = .above
+        anchor: AnchorRect
     ) -> AnchorPlacement {
         anchorCalculator.placement(
             for: panelSize,
             anchor: anchor,
-            screenFrames: environment.screenVisibleFrames(),
-            preferredSide: preferredSide
+            screenFrames: environment.screenVisibleFrames()
         )
     }
 
@@ -282,6 +341,11 @@ public final class PoptransCoordinator {
 
         inFlightTask = task
         await task.value
+    }
+
+    private func cancelInFlightCapture() {
+        captureGeneration &+= 1
+        inFlightCaptureTask?.cancel()
     }
 
     private func cancelInFlightTranslation() {

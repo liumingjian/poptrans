@@ -22,10 +22,11 @@ struct TranslationCardView: View {
     let state: PresentationState
     let side: PlacementSide
     let arrowOffsetX: CGFloat
+    let isSourceExpanded: Bool
+    let onToggleSourceExpanded: () -> Void
     let onRetry: () -> Void
     let onCopy: () -> Void
 
-    @ViewState private var isSourceExpanded = false
     @ViewState private var isExpandHovered = false
     @ViewState private var isCopyHovered = false
     @ViewState private var isRetryHovered = false
@@ -57,7 +58,6 @@ struct TranslationCardView: View {
         .shadow(color: ThemeTokens.cardShadowPrimary, radius: 21, x: 0, y: 16)
         .shadow(color: ThemeTokens.cardShadowSecondary, radius: 5, x: 0, y: 3)
         .onChange(of: sourceText) { _, _ in
-            isSourceExpanded = false
             isExpandHovered = false
         }
         .onChange(of: state) { _, _ in
@@ -295,7 +295,7 @@ struct TranslationCardView: View {
     // MARK: - Actions
 
     private func toggleSourceExpansion() {
-        isSourceExpanded.toggle()
+        onToggleSourceExpanded()
     }
 
     private func handleCopyTap() {

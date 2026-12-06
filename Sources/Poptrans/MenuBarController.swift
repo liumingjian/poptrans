@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let coordinator: PoptransCoordinator
+    private let onAccessibilityGranted: (@MainActor () -> Void)?
     private let statusItem: NSStatusItem
     private let menu: NSMenu
 
@@ -17,8 +18,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private var settingsWindow: NSWindow?
 
-    init(coordinator: PoptransCoordinator) {
+    init(
+        coordinator: PoptransCoordinator,
+        onAccessibilityGranted: (@MainActor () -> Void)? = nil
+    ) {
         self.coordinator = coordinator
+        self.onAccessibilityGranted = onAccessibilityGranted
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         self.menu = NSMenu()
         self.pauseItem = NSMenuItem(title: "暂停 Poptrans", action: nil, keyEquivalent: "")
@@ -52,7 +57,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         window.title = "Poptrans 设置"
         window.isReleasedWhenClosed = false
         window.center()
-        window.contentView = NSHostingView(rootView: SettingsView(coordinator: coordinator))
+        window.contentView = NSHostingView(
+            rootView: SettingsView(
+                coordinator: coordinator,
+                onAccessibilityGranted: onAccessibilityGranted
+            )
+        )
         self.settingsWindow = window
 
         window.makeKeyAndOrderFront(nil)
@@ -63,6 +73,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if let button = statusItem.button {
             let dimmed = coordinator.isStatusIconDimmed
             button.image = LogoArtwork.makeMenuBarTemplateIcon(dimmed: dimmed)
+            button.setAccessibilityLabel("Poptrans")
             button.toolTip = coordinator.exclusionStore.isPaused
                 ? "Poptrans（已暂停）"
                 : (dimmed ? "Poptrans（当前应用已屏蔽）" : "Poptrans")
@@ -119,7 +130,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         excludeAppItem.isEnabled = exclusionAction.isEnabled
 
         // 3. Launch at Login (SMAppService.mainApp)
-        launchAtLoginItem.state = coordinator.isLaunchAtLoginEnabled ? .on : .off
+        launchAtLoginItem.state = coordinator.environment.isLaunchAtLoginEnabled() ? .on : .off
         launchAtLoginItem.isEnabled = true
 
         // 4. Settings… & 5. Quit Poptrans

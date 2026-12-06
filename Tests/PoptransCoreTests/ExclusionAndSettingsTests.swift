@@ -275,11 +275,11 @@ struct ExclusionAndSettingsTests {
         #expect(coordinator.loadSavedAPIKey() == nil)
 
         // Launch at Login toggles via SMAppService seam
-        #expect(coordinator.isLaunchAtLoginEnabled == false)
+        #expect(coordinator.environment.isLaunchAtLoginEnabled() == false)
         let enabledAfterFirstToggle = try coordinator.toggleLaunchAtLogin()
         #expect(enabledAfterFirstToggle == true)
         #expect(env.launchAtLoginEnabled == true)
-        #expect(coordinator.isLaunchAtLoginEnabled == true)
+        #expect(coordinator.environment.isLaunchAtLoginEnabled() == true)
 
         let enabledAfterSecondToggle = try coordinator.toggleLaunchAtLogin()
         #expect(enabledAfterSecondToggle == false)

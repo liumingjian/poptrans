@@ -63,12 +63,6 @@ public final class TranslationCache {
         evictTailIfNeeded()
     }
 
-    public func removeAll() {
-        nodes.removeAll()
-        head = nil
-        tail = nil
-    }
-
     // MARK: - Helpers
 
     private func makeKey(sourceText: String, direction: TranslationDirection) -> Key? {

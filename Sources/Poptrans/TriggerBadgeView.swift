@@ -100,6 +100,8 @@ struct TriggerBadgeView: View {
                 .frame(width: ThemeTokens.badgeDiameter, height: ThemeTokens.badgeDiameter)
             }
             .buttonStyle(.plain)
+            .help("翻译选中文本")
+            .accessibilityLabel("翻译选中文本")
             .onHover { hovering in
                 withAnimation(.easeOut(duration: 0.12)) {
                     isHovered = hovering

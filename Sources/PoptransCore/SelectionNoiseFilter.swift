@@ -25,7 +25,7 @@ public struct SelectionNoiseFilter: Sendable {
 
         var meaningfulCount = 0
         for scalar in trimmed.unicodeScalars {
-            if Self.isMeaningfulScalar(scalar) {
+            if scalar.isPoptransMeaningful {
                 meaningfulCount += 1
                 if meaningfulCount >= Self.minMeaningfulCharacters {
                     break
@@ -41,16 +41,6 @@ public struct SelectionNoiseFilter: Sendable {
         }
 
         return trimmed
-    }
-
-    private static func isMeaningfulScalar(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.properties.generalCategory {
-        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
-             .decimalNumber, .letterNumber, .otherNumber:
-            return true
-        default:
-            return false
-        }
     }
 
     private static func isPureNumericLiteral(_ text: String) -> Bool {

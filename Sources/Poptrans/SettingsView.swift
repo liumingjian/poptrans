@@ -8,6 +8,7 @@ import SwiftUI
 /// 3. Live Accessibility permission status + shortcut to System Settings
 struct SettingsView: View {
     let coordinator: PoptransCoordinator
+    var onAccessibilityGranted: (@MainActor () -> Void)? = nil
 
     private enum FeedbackTone {
         case neutral
@@ -41,11 +42,20 @@ struct SettingsView: View {
         .frame(width: 460)
         .onAppear {
             apiKeyInput = coordinator.loadSavedAPIKey() ?? ""
-            isAccessibilityTrusted = coordinator.environment.isAccessibilityTrusted()
+            let trusted = coordinator.environment.isAccessibilityTrusted()
+            isAccessibilityTrusted = trusted
+            if trusted {
+                onAccessibilityGranted?()
+            }
         }
         .task {
             while !Task.isCancelled {
-                isAccessibilityTrusted = coordinator.environment.isAccessibilityTrusted()
+                let trusted = coordinator.environment.isAccessibilityTrusted()
+                let becameTrusted = !isAccessibilityTrusted && trusted
+                isAccessibilityTrusted = trusted
+                if becameTrusted {
+                    onAccessibilityGranted?()
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
