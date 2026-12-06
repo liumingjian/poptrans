@@ -13,18 +13,32 @@
 
 ## 前置要求
 
-1. **系统与工具链**：macOS 14.0+，已安装 Xcode Command Line Tools（Swift 6+）。
+1. **系统版本**：macOS 14.0+（Apple Silicon；若从源码构建需已安装 Xcode Command Line Tools / Swift 6+）。
 2. **Google Cloud Translation API v2 Key**：
    - 在 [Google Cloud Console](https://console.cloud.google.com/) 启用 **Cloud Translation API**。
    - 前往 **APIs & Services → Credentials** 创建 API Key（建议在 Key 限制中仅允许 Cloud Translation API）。
    - 首次启动 Poptrans 时会自动打开设置窗口，将 Key 粘贴保存至 macOS 登录钥匙串，并点击 **测试连接** 验证网络与系统代理连通性。
 
-## 一次性证书创建与安装
+## 安装方式
 
-> **为什么需要固定本地代码签名证书（ADR 0003）？**  
+### 方式一：下载 `.dmg` 一键安装（推荐）
+
+1. 前往 [GitHub Releases](https://github.com/liumingjian/poptrans/releases/latest) 下载 `Poptrans-<version>-arm64.dmg`。
+2. 双击打开 `.dmg`，将 **Poptrans.app** 拖入 **Applications** 文件夹即可。
+3. **首次打开说明（未购买 Apple Developer ID 公证）**：由于公开 `.dmg` 采用 ad-hoc 签名，首次启动若系统提示“无法验证开发者”或“已损坏”，请执行一次以下命令解除下载隔离标记后再打开（或在「系统设置 → 隐私与安全性」点击 **仍要打开**）：
+
+```bash
+xattr -cr /Applications/Poptrans.app
+```
+
+> 提示：使用 ad-hoc 签名的 `.dmg` 每次升级覆盖新版后，macOS 可能会要求在「隐私与安全性」重新勾选一次 **辅助功能** 与 **输入监控**。如果你希望跨版本重装始终保留权限，可使用下方方式二。
+
+### 方式二：从源码本地签名安装（跨重装保留权限，ADR 0003）
+
+> **为什么需要固定本地代码签名证书？**  
 > macOS TCC 将“辅助功能”权限绑定到应用的代码签名要求（Designated Requirement）。若使用 ad-hoc 签名（`codesign -s -`），每次重新编译都会改变签名指纹，导致必须反复在系统设置中开关权限。使用本地自签名证书后，后续反复执行 `./scripts/install.sh` 升级重装均可直接保留已授予的辅助功能权限。
 
-### 1. 创建本地代码签名证书（仅需一次）
+#### 1. 创建本地代码签名证书（仅需一次）
 
 1. 打开 **钥匙串访问（Keychain Access）**。
 2. 点击顶部菜单：**钥匙串访问 → 证书助理 → 创建证书…**（Keychain Access → Certificate Assistant → Create a Certificate…）。
@@ -35,7 +49,7 @@
 4. 点击 **创建**（默认保存在“登录”钥匙串中）。
 5. 如果证书不受信任，打开证书详情 → 信任，将 **代码签名** 单项设为 **始终信任**。关闭详情窗口并完成系统认证。
 
-### 2. 编译、签名并安装到 `/Applications`
+#### 2. 编译、签名并安装到 `/Applications`
 
 ```bash
 ./scripts/install.sh
@@ -75,6 +89,7 @@ POPTRANS_SIGN_IDENTITY="Your Local Cert Name" ./scripts/install.sh
 ./scripts/build.sh        # 编译 PoptransCore 与 Poptrans
 ./scripts/test.sh         # 运行全部 Swift Testing 自动化测试
 ./scripts/package-app.sh  # 仅组装未签名的 Release .build/Poptrans.app（含 Logo 2 AppIcon.icns）
+./scripts/package-dmg.sh  # 构建可分发 Release .dmg（含 Applications 快捷方式）与 .sha256
 ```
 
 ## 实机验收清单
