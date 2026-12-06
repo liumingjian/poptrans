@@ -88,11 +88,6 @@ public final class GoogleTranslationClient: Sendable {
         )
     }
 
-    /// Lightweight connectivity verification used by Settings (#6).
-    public func testConnectivity(apiKey: String) async throws -> TranslationResult {
-        try await translate(text: "Hello", direction: .zhCN, apiKey: apiKey)
-    }
-
     private func mapHTTPError(statusCode: Int, data: Data) -> TranslationError {
         let apiError = (try? JSONDecoder().decode(GoogleErrorEnvelope.self, from: data))?.error
         let apiMessage = apiError?.message

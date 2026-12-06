@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Observation
 
@@ -42,15 +43,15 @@ public struct CloudAllowanceSnapshot: Equatable, Sendable {
     public var isNearLimit: Bool { limit > 0 && progress >= 0.9 }
 }
 
-/// The single allowance store for the app session. Main-actor isolation serializes admissions
-/// and Settings changes. Each successful mutation commits a complete numeric record to disk.
+/// Main-actor isolation serializes this store. A stable file lock serializes admissions
+/// and Settings changes across running app instances.
 @Observable
 @MainActor
 public final class CloudTranslationAllowanceStore {
     public nonisolated static let defaultLimit = 480_000
     public nonisolated static let maximumLimit = 500_000
 
-    private struct Record: Codable {
+    private struct Record: Codable, Equatable {
         var period: Int
         var limit: Int
         var openingUsage: Int
@@ -92,80 +93,65 @@ public final class CloudTranslationAllowanceStore {
         self.fileURL = fileURL
         self.now = now
         record = Record(period: Self.period(for: now()), limit: Self.defaultLimit, openingUsage: 0, reserved: 0, status: .required)
-        do {
-            let decoded = try JSONDecoder().decode(Record.self, from: Data(contentsOf: fileURL))
-            guard decoded.isValid else { throw CloudAllowanceError.unavailable }
-            record = decoded
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            // Create the pending record now so its billing period survives relaunch.
-            do { try persist(record) } catch { healthy = false }
-        } catch {
-            healthy = false
-        }
-        refresh()
+        try? withCurrentRecord(createIfMissing: true) {}
     }
 
-    /// Advance the billing month even when the app remains open. A backwards clock
-    /// change leaves the most recently observed billing period untouched.
+    /// Refresh the shared record and advance the month. A backwards clock change
+    /// leaves the most recently observed billing period untouched.
     public func refresh() {
-        guard healthy else { return }
-        let currentPeriod = Self.period(for: now())
-        guard currentPeriod > record.period else { return }
-        let next = Record(period: currentPeriod, limit: record.limit, openingUsage: 0, reserved: 0, status: record.status == .required ? .required : .confirmed)
-        try? commit(next)
+        try? withCurrentRecord {}
     }
 
     public func setLimit(_ limit: Int) throws {
         guard (0...Self.maximumLimit).contains(limit) else { throw CloudAllowanceError.invalidLimit }
-        refresh()
-        var next = record
-        next.limit = limit
-        try commit(next)
+        try withCurrentRecord {
+            var next = record
+            next.limit = limit
+            try commit(next)
+        }
     }
 
     public func setOpeningUsage(_ usage: Int) throws {
-        refresh()
-        guard healthy else { throw CloudAllowanceError.unavailable }
-        guard usage >= 0, record.status == .required else { throw CloudAllowanceError.invalidOpeningUsage }
-        var next = record
-        next.openingUsage = usage
-        next.status = .confirmed
-        try commit(next)
+        try withCurrentRecord {
+            guard usage >= 0, record.status == .required else { throw CloudAllowanceError.invalidOpeningUsage }
+            var next = record
+            next.openingUsage = usage
+            next.status = .confirmed
+            try commit(next)
+        }
     }
 
     public func deferUntilNextMonth() throws {
-        refresh()
-        guard healthy else { throw CloudAllowanceError.unavailable }
-        guard record.status == .required else { throw CloudAllowanceError.invalidOpeningUsage }
-        var next = record
-        next.status = .deferred
-        try commit(next)
+        try withCurrentRecord {
+            guard record.status == .required else { throw CloudAllowanceError.invalidOpeningUsage }
+            var next = record
+            next.status = .deferred
+            try commit(next)
+        }
     }
 
     /// Reserve the exact Unicode scalar count before the caller dispatches the HTTP request.
     public func reserve(text: String) throws {
-        refresh()
-        guard healthy else { throw CloudAllowanceError.unavailable }
-        guard record.limit > 0 else { throw CloudAllowanceError.disabled }
-        switch record.status {
-        case .required: throw CloudAllowanceError.openingUsageRequired
-        case .deferred: throw CloudAllowanceError.deferred
-        case .confirmed: break
+        try withCurrentRecord {
+            guard record.limit > 0 else { throw CloudAllowanceError.disabled }
+            switch record.status {
+            case .required: throw CloudAllowanceError.openingUsageRequired
+            case .deferred: throw CloudAllowanceError.deferred
+            case .confirmed: break
+            }
+            let remaining = snapshot.remaining
+            guard remaining > 0 else { throw CloudAllowanceError.exhausted }
+            let count = text.unicodeScalars.count
+            guard count <= remaining else { throw CloudAllowanceError.insufficientRemaining(remaining) }
+            var next = record
+            next.reserved += count
+            try commit(next)
         }
-        let remaining = snapshot.remaining
-        guard remaining > 0 else { throw CloudAllowanceError.exhausted }
-        let count = text.unicodeScalars.count
-        guard count <= remaining else { throw CloudAllowanceError.insufficientRemaining(remaining) }
-        var next = record
-        next.reserved += count
-        try commit(next)
     }
 
     /// Claim the first automatic allowance switch after a successful Apple result.
     /// The optional persisted field also accepts records from earlier versions.
     func claimFallbackNotice(error: CloudAllowanceError, nextReset: Date) -> String? {
-        refresh()
-        guard healthy, snapshot.nextReset == nextReset, record.didShowFallbackNotice != true else { return nil }
         let message: String
         switch error {
         case .exhausted:
@@ -175,17 +161,66 @@ public final class CloudTranslationAllowanceStore {
         default:
             return nil
         }
-        var next = record
-        next.didShowFallbackNotice = true
-        try? commit(next)
-        return message
+        return try? withCurrentRecord {
+            guard snapshot.nextReset == nextReset, record.didShowFallbackNotice != true else { return nil }
+            var next = record
+            next.didShowFallbackNotice = true
+            try commit(next)
+            return message
+        }
     }
 
-    private func commit(_ next: Record) throws {
+    private func withCurrentRecord<T>(createIfMissing: Bool = false, _ action: () throws -> T) throws -> T {
         guard healthy else { throw CloudAllowanceError.unavailable }
+        // Lock a sibling file whose inode does not change when the JSON file is replaced.
+        // Keep the lock held across the read, any period reset, and the mutation.
+        let descriptor: Int32
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            descriptor = open(fileURL.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            guard descriptor >= 0 else { throw CloudAllowanceError.unavailable }
+        } catch {
+            healthy = false
+            throw CloudAllowanceError.unavailable
+        }
+        defer { close(descriptor) }
+        while flock(descriptor, LOCK_EX) != 0 {
+            guard errno == EINTR else {
+                healthy = false
+                throw CloudAllowanceError.unavailable
+            }
+        }
+        // Closing the descriptor releases the advisory lock.
+        do {
+            var current: Record
+            do {
+                current = try JSONDecoder().decode(Record.self, from: Data(contentsOf: fileURL))
+                guard current.isValid else { throw CloudAllowanceError.unavailable }
+            } catch let error as CocoaError where createIfMissing && error.code == .fileReadNoSuchFile {
+                // Create the pending record only when the store is first initialized.
+                current = record
+                try persist(current)
+            }
+            if record != current { record = current }
+
+            let currentPeriod = Self.period(for: now())
+            if currentPeriod > record.period {
+                let next = Record(period: currentPeriod, limit: record.limit, openingUsage: 0, reserved: 0,
+                                  status: record.status == .required ? .required : .confirmed)
+                try commit(next)
+            }
+        } catch {
+            healthy = false
+            throw CloudAllowanceError.unavailable
+        }
+        return try action()
+    }
+
+    /// Keep this transaction inside the file lock. Never dispatch Google until it succeeds.
+    private func commit(_ next: Record) throws {
         do {
             try persist(next)
-            record = next
+            if record != next { record = next }
         } catch {
             healthy = false
             throw CloudAllowanceError.unavailable
