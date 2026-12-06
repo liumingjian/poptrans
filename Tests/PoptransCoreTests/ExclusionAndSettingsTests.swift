@@ -256,6 +256,18 @@ struct ExclusionAndSettingsTests {
     }
 
     @MainActor
+    @Test("Onboarding remains open until Input Monitoring permission is granted")
+    func onboardingRequiresInputMonitoring() {
+        let env = FakeDesktopEnvironment()
+        env.accessibilityTrusted = true
+        env.inputMonitoringTrusted = false
+        let coordinator = PoptransCoordinator(environment: env)
+        #expect(coordinator.shouldShowOnboardingOnLaunch())
+        env.inputMonitoringTrusted = true
+        #expect(!coordinator.shouldShowOnboardingOnLaunch())
+    }
+
+    @MainActor
     @Test("Settings API key storage trims/clears via Keychain seam and Launch at Login toggles cleanly")
     func apiKeyAndLaunchAtLoginSeamIntegration() throws {
         let env = FakeDesktopEnvironment()
@@ -455,6 +467,8 @@ private final class UserDefaultsBackedEnvironment: DesktopEnvironment {
     }
 
     func isAccessibilityTrusted() -> Bool { base.isAccessibilityTrusted() }
+    func isInputMonitoringTrusted() -> Bool { base.isInputMonitoringTrusted() }
+    func openInputMonitoringSettings() { base.openInputMonitoringSettings() }
     func openAccessibilitySettings() { base.openAccessibilitySettings() }
     func readAccessibilitySelection() -> AccessibilitySelection? { base.readAccessibilitySelection() }
     func pasteboardChangeCount() -> Int { base.pasteboardChangeCount() }

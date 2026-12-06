@@ -8,6 +8,8 @@ import Foundation
 public protocol DesktopEnvironment: AnyObject {
     // Accessibility & Selection Capture (#2, #3)
     func isAccessibilityTrusted() -> Bool
+    func isInputMonitoringTrusted() -> Bool
+    func openInputMonitoringSettings()
     func openAccessibilitySettings()
     func readAccessibilitySelection() -> AccessibilitySelection?
     func pasteboardChangeCount() -> Int

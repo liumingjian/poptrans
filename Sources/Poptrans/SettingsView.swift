@@ -5,7 +5,7 @@ import SwiftUI
 /// Minimal Settings & First-Run Onboarding window containing strictly three essentials:
 /// 1. Google Cloud Translation API Key (macOS Login Keychain) + live connectivity test
 /// 2. Exclusion List viewer & remover
-/// 3. Live Accessibility permission status + shortcut to System Settings
+/// 3. Live Accessibility and Input Monitoring permission status + shortcuts to System Settings
 struct SettingsView: View {
     let coordinator: PoptransCoordinator
     var onAccessibilityGranted: (@MainActor () -> Void)? = nil
@@ -21,6 +21,7 @@ struct SettingsView: View {
     @ViewState private var apiFeedbackTone: FeedbackTone = .neutral
     @ViewState private var isTestingConnectivity: Bool = false
     @ViewState private var isAccessibilityTrusted: Bool = false
+    @ViewState private var isInputMonitoringTrusted: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -37,6 +38,8 @@ struct SettingsView: View {
             Divider()
 
             accessibilitySection
+
+            inputMonitoringSection
         }
         .padding(20)
         .frame(width: 460)
@@ -44,6 +47,7 @@ struct SettingsView: View {
             apiKeyInput = coordinator.loadSavedAPIKey() ?? ""
             let trusted = coordinator.environment.isAccessibilityTrusted()
             isAccessibilityTrusted = trusted
+            isInputMonitoringTrusted = coordinator.environment.isInputMonitoringTrusted()
             if trusted {
                 onAccessibilityGranted?()
             }
@@ -53,6 +57,7 @@ struct SettingsView: View {
                 let trusted = coordinator.environment.isAccessibilityTrusted()
                 let becameTrusted = !isAccessibilityTrusted && trusted
                 isAccessibilityTrusted = trusted
+                isInputMonitoringTrusted = coordinator.environment.isInputMonitoringTrusted()
                 if becameTrusted {
                     onAccessibilityGranted?()
                 }
@@ -75,7 +80,7 @@ struct SettingsView: View {
                     .font(.headline)
                 Text(
                     coordinator.shouldShowOnboardingOnLaunch()
-                        ? "完成 API Key 与辅助功能权限配置后，即可静默驻留菜单栏。"
+                        ? "完成 API Key、辅助功能和输入监控配置后，即可静默驻留菜单栏。"
                         : "配置已就绪，Poptrans 会在非屏蔽应用中自动响应划词翻译。"
                 )
                 .font(.caption)
@@ -234,7 +239,34 @@ struct SettingsView: View {
         }
     }
 
+    private var inputMonitoringSection: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(isInputMonitoringTrusted ? ThemeTokens.copiedGreen : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text("输入监控权限")
+                        .font(.subheadline.weight(.medium))
+                }
+                Text(
+                    isInputMonitoringTrusted
+                        ? "已授权，可响应划词和按键关闭。"
+                        : "请在“隐私与安全性 → 输入监控”中开启 Poptrans，然后重新启动。"
+                )
+                .font(.caption)
+                .foregroundStyle(isInputMonitoringTrusted ? ThemeTokens.copiedGreen : .secondary)
+            }
+            Spacer()
+            Button("打开系统设置") {
+                coordinator.environment.openInputMonitoringSettings()
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
     // MARK: - Helpers
+
 
     private var feedbackColor: Color {
         switch apiFeedbackTone {

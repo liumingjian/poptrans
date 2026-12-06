@@ -880,6 +880,8 @@ private final class ControllableSleepDesktopEnvironment: DesktopEnvironment {
     }
 
     func isAccessibilityTrusted() -> Bool { base.isAccessibilityTrusted() }
+    func isInputMonitoringTrusted() -> Bool { base.isInputMonitoringTrusted() }
+    func openInputMonitoringSettings() { base.openInputMonitoringSettings() }
     func openAccessibilitySettings() { base.openAccessibilitySettings() }
     func readAccessibilitySelection() -> AccessibilitySelection? { base.readAccessibilitySelection() }
     func pasteboardChangeCount() -> Int { base.pasteboardChangeCount() }
@@ -933,6 +935,8 @@ private final class SleepHookDesktopEnvironment: DesktopEnvironment {
     }
 
     func isAccessibilityTrusted() -> Bool { base.isAccessibilityTrusted() }
+    func isInputMonitoringTrusted() -> Bool { base.isInputMonitoringTrusted() }
+    func openInputMonitoringSettings() { base.openInputMonitoringSettings() }
     func openAccessibilitySettings() { base.openAccessibilitySettings() }
     func readAccessibilitySelection() -> AccessibilitySelection? { base.readAccessibilitySelection() }
     func pasteboardChangeCount() -> Int { base.pasteboardChangeCount() }

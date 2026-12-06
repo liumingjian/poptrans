@@ -230,7 +230,7 @@ public final class PoptransCoordinator {
     // MARK: - Onboarding, Settings & Launch at Login
 
     public func shouldShowOnboardingOnLaunch() -> Bool {
-        guard environment.isAccessibilityTrusted() else { return true }
+        guard environment.isAccessibilityTrusted(), environment.isInputMonitoringTrusted() else { return true }
         guard let key = loadSavedAPIKey(), !key.isEmpty else { return true }
         return false
     }

@@ -20,6 +20,7 @@ public final class FakeDesktopEnvironment: DesktopEnvironment {
     // MARK: - Configurable State
 
     public var accessibilityTrusted: Bool = true
+    public var inputMonitoringTrusted: Bool = true
     public var accessibilitySelection: AccessibilitySelection?
     public var frontmostApp: AppIdentity? = AppIdentity(
         bundleIdentifier: "com.apple.Notes",
@@ -71,6 +72,12 @@ public final class FakeDesktopEnvironment: DesktopEnvironment {
     public func isAccessibilityTrusted() -> Bool {
         accessibilityTrusted
     }
+
+    public func isInputMonitoringTrusted() -> Bool {
+        inputMonitoringTrusted
+    }
+
+    public func openInputMonitoringSettings() {}
 
     public func openAccessibilitySettings() {
         openedAccessibilitySettingsCount += 1

@@ -28,6 +28,16 @@ final class LiveDesktopEnvironment: DesktopEnvironment {
         AXIsProcessTrusted()
     }
 
+    func isInputMonitoringTrusted() -> Bool {
+        CGPreflightListenEventAccess()
+    }
+
+    func openInputMonitoringSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)

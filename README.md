@@ -33,6 +33,7 @@
    - **身份类型（Identity Type）**：`自签名根证书`（`Self-Signed Root`）
    - **证书类型（Certificate Type）**：`代码签名`（`Code Signing`）
 4. 点击 **创建**（默认保存在“登录”钥匙串中）。
+5. 如果证书不受信任，打开证书详情 → 信任，将 **代码签名** 单项设为 **始终信任**。关闭详情窗口并完成系统认证。
 
 ### 2. 编译、签名并安装到 `/Applications`
 
@@ -78,7 +79,7 @@ POPTRANS_SIGN_IDENTITY="Your Local Cert Name" ./scripts/install.sh
 
 ## 实机验收清单
 
-安装并首次完成 API Key 保存与辅助功能授权后，建议按以下清单做一次端到端验收：
+安装后，在设置窗口保存 API Key 并测试连接。通过「隐私与安全性」分别开启 **辅助功能** 和 **输入监控**。如果 macOS 要求退出重开，请重新启动 Poptrans。完成配置后，建议按以下清单做一次端到端验收：
 
 - [ ] **菜单栏静默运行**：无 Dock 图标，菜单栏显示 Logo 2 单色模板图标，展开严格 5 项菜单。
 - [ ] **原生与编辑器划词**：在 **Typora**（Accessibility 直读）、**VS Code**、**Antigravity**、**Sublime Text**（瞬态剪贴板回退）中拖选/双击英文与中文，Trigger Badge 与 Translation Card 锚点准确、方向自动切换、一键复制仅复制译文。
