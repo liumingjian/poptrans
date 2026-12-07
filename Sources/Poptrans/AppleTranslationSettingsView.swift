@@ -27,11 +27,51 @@ private struct AppleLanguagePreparationView: View {
         case core
         case additional(languageCode: String, localeIdentifier: String, displayName: String)
 
+        var scope: FeedbackScope {
+            switch self {
+            case .core: .core
+            case .additional: .additional
+            }
+        }
+
         func matchesAdditional(_ languageCode: String) -> Bool {
             if case let .additional(code, _, _) = self {
                 return code == languageCode
             }
             return false
+        }
+
+        func isInstalled(in readiness: LocalTranslationReadiness) -> Bool {
+            switch self {
+            case .core:
+                readiness.isReady
+            case let .additional(languageCode, _, _):
+                readiness.statusToSimplifiedChinese(for: languageCode) == .installed
+            }
+        }
+
+        var installedFeedback: PreparationFeedback {
+            let message: String = switch self {
+            case .core: "英语和简体中文离线语言已下载。"
+            case let .additional(_, _, displayName): "\(displayName)离线语言已下载。"
+            }
+            return PreparationFeedback(scope: scope, message: message, tone: .success)
+        }
+
+        var pendingFeedback: PreparationFeedback {
+            let message: String = switch self {
+            case .core: "下载完成后将自动更新语言状态。"
+            case let .additional(_, _, displayName): "已提交\(displayName)下载请求，下载完成后将自动更新语言状态。"
+            }
+            return PreparationFeedback(scope: scope, message: message, tone: .neutral)
+        }
+
+        var failureFeedback: PreparationFeedback {
+            let message: String = switch self {
+            case .core: "未能完成语言准备，请重试或在系统设置的语言与地区中检查翻译语言。"
+            case let .additional(_, _, displayName): "未能完成\(displayName)下载，请重试或在系统设置的语言与地区中检查翻译语言。"
+            }
+            return PreparationFeedback(scope: scope, message: message, tone: .error)
         }
     }
 
@@ -265,39 +305,13 @@ private struct AppleLanguagePreparationView: View {
         for target: DownloadTarget?,
         readiness: LocalTranslationReadiness
     ) {
-        switch target {
-        case .core, nil:
-            if readiness.isReady {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .core,
-                    message: "英语和简体中文离线语言已下载。",
-                    tone: .success
-                )
-            } else {
-                pendingInstallTarget = .core
-                feedback = PreparationFeedback(
-                    scope: .core,
-                    message: "下载完成后将自动更新语言状态。",
-                    tone: .neutral
-                )
-            }
-        case let .additional(languageCode, _, displayName):
-            if readiness.statusToSimplifiedChinese(for: languageCode) == .installed {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .additional,
-                    message: "\(displayName)离线语言已下载。",
-                    tone: .success
-                )
-            } else {
-                pendingInstallTarget = target
-                feedback = PreparationFeedback(
-                    scope: .additional,
-                    message: "已提交\(displayName)下载请求，下载完成后将自动更新语言状态。",
-                    tone: .neutral
-                )
-            }
+        let resolvedTarget = target ?? .core
+        if resolvedTarget.isInstalled(in: readiness) {
+            pendingInstallTarget = nil
+            feedback = resolvedTarget.installedFeedback
+        } else {
+            pendingInstallTarget = resolvedTarget
+            feedback = resolvedTarget.pendingFeedback
         }
     }
 
@@ -305,63 +319,16 @@ private struct AppleLanguagePreparationView: View {
         for target: DownloadTarget?,
         readiness: LocalTranslationReadiness
     ) {
-        switch target {
-        case .core, nil:
-            if readiness.isReady {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .core,
-                    message: "英语和简体中文离线语言已下载。",
-                    tone: .success
-                )
-            } else {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .core,
-                    message: "未能完成语言准备，请重试或在系统设置的语言与地区中检查翻译语言。",
-                    tone: .error
-                )
-            }
-        case let .additional(languageCode, _, displayName):
-            if readiness.statusToSimplifiedChinese(for: languageCode) == .installed {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .additional,
-                    message: "\(displayName)离线语言已下载。",
-                    tone: .success
-                )
-            } else {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .additional,
-                    message: "未能完成\(displayName)下载，请重试或在系统设置的语言与地区中检查翻译语言。",
-                    tone: .error
-                )
-            }
-        }
+        let resolvedTarget = target ?? .core
+        pendingInstallTarget = nil
+        feedback = resolvedTarget.isInstalled(in: readiness)
+            ? resolvedTarget.installedFeedback
+            : resolvedTarget.failureFeedback
     }
 
     private func updatePendingFeedbackIfInstalled(readiness: LocalTranslationReadiness) {
-        guard let pending = pendingInstallTarget else { return }
-        switch pending {
-        case .core:
-            if readiness.isReady {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .core,
-                    message: "英语和简体中文离线语言已下载。",
-                    tone: .success
-                )
-            }
-        case let .additional(languageCode, _, displayName):
-            if readiness.statusToSimplifiedChinese(for: languageCode) == .installed {
-                pendingInstallTarget = nil
-                feedback = PreparationFeedback(
-                    scope: .additional,
-                    message: "\(displayName)离线语言已下载。",
-                    tone: .success
-                )
-            }
-        }
+        guard let pending = pendingInstallTarget, pending.isInstalled(in: readiness) else { return }
+        pendingInstallTarget = nil
+        feedback = pending.installedFeedback
     }
 }

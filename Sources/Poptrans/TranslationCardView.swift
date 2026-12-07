@@ -68,14 +68,20 @@ struct TranslationCardView: View {
 
     private var isCompactHeight: Bool {
         guard let manualHeight else { return false }
-        return manualHeight < 136
+        return manualHeight < 152
     }
 
     private var effectiveSourceBandMaxHeight: CGFloat {
         guard let manualHeight else {
             return expandedSourceMaxHeight
         }
-        let minimumTranslationHeight: CGFloat = isCompactHeight ? 72 : 84
+        let minimumTranslationHeight: CGFloat = if manualHeight < 136 {
+            72
+        } else if manualHeight < 152 {
+            84
+        } else {
+            96
+        }
         let availableForSource = max(44, manualHeight - 1 - minimumTranslationHeight)
         return min(expandedSourceMaxHeight, availableForSource)
     }
@@ -170,7 +176,7 @@ struct TranslationCardView: View {
             && (ceil(metrics.collapsedHeight) + collapsedChrome > effectiveSourceBandMaxHeight)
         let useInlineToggle = isCompactHeight || collapsedNeedsClamp
         let scrollMaxHeight = sourceExpandedScrollMaxHeight(inlineToggle: useInlineToggle)
-        let collapsedLineLimit: Int = if isCompactHeight {
+        let collapsedLineLimit: Int = if isCompactHeight || (collapsedNeedsClamp && effectiveSourceBandMaxHeight < 64) {
             1
         } else if collapsedNeedsClamp {
             2
@@ -178,7 +184,7 @@ struct TranslationCardView: View {
             Self.sourceCollapsedLineLimit
         }
 
-        return VStack(alignment: .leading, spacing: isCompactHeight ? 2 : 4) {
+        return VStack(alignment: .leading, spacing: useInlineToggle ? 2 : 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(sourceTagTitle)
                     .font(.system(size: 10.5, weight: .semibold))
@@ -220,7 +226,7 @@ struct TranslationCardView: View {
                 sourceExpandToggleButton(topPadding: 2)
             }
         }
-        .padding(.vertical, isCompactHeight ? 6 : 10)
+        .padding(.vertical, useInlineToggle ? 6 : 10)
         .padding(.horizontal, Self.horizontalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(maxHeight: effectiveSourceBandMaxHeight, alignment: .topLeading)
@@ -291,13 +297,13 @@ struct TranslationCardView: View {
         VStack(alignment: .leading, spacing: isCompactHeight ? 6 : 10) {
             if manualHeight != nil {
                 ScrollView(.vertical) {
-                    Text(result.translatedText)
-                        .font(.system(size: Self.translatedFontSize, weight: .regular))
-                        .lineSpacing(Self.translatedLineSpacing)
-                        .foregroundStyle(ThemeTokens.primaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: isCompactHeight ? 6 : 8) {
+                        translatedBodyText(result.translatedText)
+                        if let notice = result.allowanceFallbackNotice {
+                            allowanceFallbackNoticeText(notice)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
@@ -317,96 +323,100 @@ struct TranslationCardView: View {
                 let minHeight = min(idealHeight, 44)
 
                 ScrollView(.vertical) {
-                    Text(result.translatedText)
-                        .font(.system(size: Self.translatedFontSize, weight: .regular))
-                        .lineSpacing(Self.translatedLineSpacing)
-                        .foregroundStyle(ThemeTokens.primaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    translatedBodyText(result.translatedText)
                 }
                 .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: availableScrollHeight)
-            }
 
-            if let notice = result.allowanceFallbackNotice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundStyle(ThemeTokens.mutedLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Text(result.engineLabel)
-                    .font(.caption)
-                    .foregroundStyle(ThemeTokens.mutedLabel)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Button(action: handleCopyTap) {
-                    HStack(spacing: 5) {
-                        Image(systemName: didCopyRecently ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Text(didCopyRecently ? "已复制" : "复制")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(didCopyRecently ? ThemeTokens.copiedGreen : ThemeTokens.primaryText)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 10)
-                    .background(
-                        Capsule()
-                            .fill(isCopyHovered ? ThemeTokens.copyChipHover : ThemeTokens.copyChip)
-                    )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(ThemeTokens.divider, lineWidth: 1)
-                    )
+                if let notice = result.allowanceFallbackNotice {
+                    allowanceFallbackNoticeText(notice)
                 }
-                .buttonStyle(.plain)
-                .help("复制译文")
-                .onHover { isCopyHovered = $0 }
             }
-            .layoutPriority(1)
+
+            translatedFooter(result: result)
         }
         .frame(maxWidth: .infinity, maxHeight: manualHeight == nil ? nil : .infinity, alignment: .topLeading)
     }
 
-    private func errorContent(message: String) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            if isCompactHeight {
-                ScrollView(.vertical) {
-                    Text(message)
-                        .font(.system(size: 12.5, weight: .regular))
-                        .foregroundStyle(ThemeTokens.primaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            } else {
-                Text(message)
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(ThemeTokens.primaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private func translatedBodyText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: Self.translatedFontSize, weight: .regular))
+            .lineSpacing(Self.translatedLineSpacing)
+            .foregroundStyle(ThemeTokens.primaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
 
-            VStack(spacing: isCompactHeight ? 4 : 8) {
-                Button(action: onRetry) {
-                    Text("重试")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.vertical, isCompactHeight ? 4 : 5)
-                        .padding(.horizontal, 11)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
-                        )
+    private func allowanceFallbackNoticeText(_ notice: String) -> some View {
+        Text(notice)
+            .font(.caption)
+            .foregroundStyle(ThemeTokens.mutedLabel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func translatedFooter(result: TranslationResult) -> some View {
+        HStack {
+            Text(result.engineLabel)
+                .font(.caption)
+                .foregroundStyle(ThemeTokens.mutedLabel)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button(action: handleCopyTap) {
+                HStack(spacing: 5) {
+                    Image(systemName: didCopyRecently ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(didCopyRecently ? "已复制" : "复制")
+                        .font(.system(size: 11.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .onHover { isRetryHovered = $0 }
-                Button("设置…", action: onOpenSettings)
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                .foregroundStyle(didCopyRecently ? ThemeTokens.copiedGreen : ThemeTokens.primaryText)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .background(
+                    Capsule()
+                        .fill(isCopyHovered ? ThemeTokens.copyChipHover : ThemeTokens.copyChip)
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(ThemeTokens.divider, lineWidth: 1)
+                )
             }
-            .fixedSize()
+            .buttonStyle(.plain)
+            .help("复制译文")
+            .onHover { isCopyHovered = $0 }
+        }
+        .layoutPriority(1)
+    }
+
+    private func errorContent(message: String) -> some View {
+        Group {
+            if manualHeight != nil {
+                VStack(alignment: .leading, spacing: isCompactHeight ? 4 : 6) {
+                    ScrollView(.vertical) {
+                        errorMessageText(message)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    HStack(spacing: 10) {
+                        Spacer(minLength: 0)
+                        settingsErrorButton
+                        retryErrorButton
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    errorMessageText(message)
+
+                    VStack(spacing: 8) {
+                        retryErrorButton
+                        settingsErrorButton
+                    }
+                    .fixedSize()
+                }
+            }
         }
         .padding(.vertical, isCompactHeight ? 5 : 8)
         .padding(.horizontal, 10)
@@ -418,6 +428,36 @@ struct TranslationCardView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(ThemeTokens.errorBorder, lineWidth: 1)
         )
+    }
+
+    private func errorMessageText(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 12.5, weight: .regular))
+            .foregroundStyle(ThemeTokens.primaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var retryErrorButton: some View {
+        Button(action: onRetry) {
+            Text("重试")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.vertical, isCompactHeight ? 3 : 5)
+                .padding(.horizontal, 11)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
+                )
+        }
+        .buttonStyle(.plain)
+        .onHover { isRetryHovered = $0 }
+    }
+
+    private var settingsErrorButton: some View {
+        Button("设置…", action: onOpenSettings)
+            .buttonStyle(.borderless)
+            .font(.caption)
     }
 
     // MARK: - Actions

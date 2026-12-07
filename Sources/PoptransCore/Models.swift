@@ -64,6 +64,11 @@ public enum TranslationDirection: String, Sendable, Equatable, Hashable {
         return normalized.joined(separator: "-")
     }
 
+    /// Extracts the canonical lowercase ISO language subtag from a BCP-47 tag (for example, `"en-GB"` → `"en"`).
+    static func baseLanguageCode(for rawCode: String?) -> String? {
+        parseLanguageCode(rawCode)?.language
+    }
+
     /// Formats a BCP-47 language code as a localized Simplified Chinese language name
     /// (for example, `"ja"` → `"日语"`, `"fr"` → `"法语"`, `"zh-TW"` → `"繁体中文"`).
     public static func localizedChineseLanguageName(for rawCode: String?) -> String? {

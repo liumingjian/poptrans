@@ -14,13 +14,6 @@ public enum LocalSourceResolution: Equatable, Sendable {
 /// Identifies a concrete on-device Source Language for Apple Local Fallback using Unicode script cues
 /// and `NLLanguageRecognizer` (ADR 0005).
 public enum LocalSourceLanguageIdentifier: Sendable {
-    private static let cjkLanguages: [NLLanguage] = [
-        .simplifiedChinese,
-        .traditionalChinese,
-        .japanese,
-        .korean,
-    ]
-
     private static let unsupportedScriptFallbackConfidence = 0.50
     private static let clearUnsupportedConfidence = 0.85
     private static let combinedUnsupportedTopConfidence = 0.65
@@ -57,16 +50,14 @@ public enum LocalSourceLanguageIdentifier: Sendable {
         }
 
         if signals.cjkCount > 0 && signals.nonCJKLetterCount == 0 {
-            let cjkOnly = String(text.unicodeScalars.filter(TranslationDirectionDetector.isCJKUnifiedIdeograph))
-            if let cjkNonChinese = identifyNonChineseCJK(cjkOnly) {
+            if let cjkNonChinese = TranslationDirectionDetector.highConfidenceNonChineseCJKLanguageCode(in: text) {
                 return resolveCandidate(cjkNonChinese, readiness: readiness)
             }
             return .failure(.localUnsupportedLanguages)
         }
 
         if signals.cjkCount > signals.nonCJKLetterCount {
-            let cjkOnly = String(text.unicodeScalars.filter(TranslationDirectionDetector.isCJKUnifiedIdeograph))
-            if let cjkNonChinese = identifyNonChineseCJK(cjkOnly) {
+            if let cjkNonChinese = TranslationDirectionDetector.highConfidenceNonChineseCJKLanguageCode(in: text) {
                 return resolveCandidate(cjkNonChinese, readiness: readiness)
             }
         }
@@ -173,6 +164,7 @@ public enum LocalSourceLanguageIdentifier: Sendable {
         readiness: LocalTranslationReadiness
     ) -> Bool {
         guard candidateCode != "en",
+              readiness.englishToChinese == .installed,
               readiness.statusToSimplifiedChinese(for: candidateCode) == .missingModel,
               isLatinScriptLanguage(candidateCode),
               signals.latinLetterCount > 0
@@ -211,26 +203,6 @@ public enum LocalSourceLanguageIdentifier: Sendable {
         }
         let localeIdentifier = readiness.localeIdentifierToSimplifiedChinese(for: baseCode)
         return .resolved(languageCode: baseCode, localeIdentifier: localeIdentifier)
-    }
-
-    private static func identifyNonChineseCJK(_ cjkOnly: String) -> String? {
-        guard !cjkOnly.isEmpty else { return nil }
-        let recognizer = NLLanguageRecognizer()
-        recognizer.languageConstraints = cjkLanguages
-        recognizer.processString(cjkOnly)
-        guard let dominant = recognizer.dominantLanguage else { return nil }
-        let hypotheses = recognizer.languageHypotheses(withMaximum: cjkLanguages.count)
-        if dominant == .japanese,
-           (hypotheses[.japanese] ?? 0) >= TranslationDirectionDetector.pureCJKNonChineseConfidence
-        {
-            return "ja"
-        }
-        if dominant == .korean,
-           (hypotheses[.korean] ?? 0) >= TranslationDirectionDetector.pureCJKNonChineseConfidence
-        {
-            return "ko"
-        }
-        return nil
     }
 
     private static func stripCJKIdeographs(from text: String) -> String {

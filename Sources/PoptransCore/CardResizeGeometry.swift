@@ -47,6 +47,11 @@ public struct CardResizeGeometry: Sendable {
         self.anchorCalculator = anchorCalculator
     }
 
+    private enum AxisResizeEdge {
+        case lower
+        case upper
+    }
+
     public func resizedPlacement(
         from startingPlacement: AnchorPlacement,
         handle: CardResizeHandle,
@@ -54,11 +59,6 @@ public struct CardResizeGeometry: Sendable {
         anchor: AnchorRect,
         screenFrames: [CGRect]
     ) -> AnchorPlacement {
-        var minX = startingPlacement.frame.minX
-        var maxX = startingPlacement.frame.maxX
-        var minY = startingPlacement.frame.minY
-        var maxY = startingPlacement.frame.maxY
-
         let safeBounds = anchorCalculator.activeScreen(for: anchor, in: screenFrames).map { screen -> CGRect in
             let horizontalPadding = max(
                 0,
@@ -74,53 +74,67 @@ public struct CardResizeGeometry: Sendable {
         let minWidth = safeBounds.map { min(Self.minimumCardSize.width, $0.width) } ?? Self.minimumCardSize.width
         let minHeight = safeBounds.map { min(Self.minimumCardSize.height, $0.height) } ?? Self.minimumCardSize.height
 
-        if handle.movesLeft {
-            let rawMinX = min(minX + delta.width, maxX - minWidth)
-            if let safeBounds {
-                minX = max(rawMinX, safeBounds.minX)
-                if maxX - minX < minWidth {
-                    maxX = min(safeBounds.maxX, minX + minWidth)
-                }
-            } else {
-                minX = rawMinX
-            }
-        } else if handle.movesRight {
-            let rawMaxX = max(maxX + delta.width, minX + minWidth)
-            if let safeBounds {
-                maxX = min(rawMaxX, safeBounds.maxX)
-                if maxX - minX < minWidth {
-                    minX = max(safeBounds.minX, maxX - minWidth)
-                }
-            } else {
-                maxX = rawMaxX
-            }
-        }
+        let horizontalEdge: AxisResizeEdge? = handle.movesLeft ? .lower : (handle.movesRight ? .upper : nil)
+        let verticalEdge: AxisResizeEdge? = handle.movesBottom ? .lower : (handle.movesTop ? .upper : nil)
 
-        if handle.movesBottom {
-            let rawMinY = min(minY + delta.height, maxY - minHeight)
-            if let safeBounds {
-                minY = max(rawMinY, safeBounds.minY)
-                if maxY - minY < minHeight {
-                    maxY = min(safeBounds.maxY, minY + minHeight)
-                }
-            } else {
-                minY = rawMinY
-            }
-        } else if handle.movesTop {
-            let rawMaxY = max(maxY + delta.height, minY + minHeight)
-            if let safeBounds {
-                maxY = min(rawMaxY, safeBounds.maxY)
-                if maxY - minY < minHeight {
-                    minY = max(safeBounds.minY, maxY - minHeight)
-                }
-            } else {
-                maxY = rawMaxY
-            }
-        }
+        let (minX, maxX) = Self.resizeAxis(
+            lower: startingPlacement.frame.minX,
+            upper: startingPlacement.frame.maxX,
+            edge: horizontalEdge,
+            delta: delta.width,
+            minSpan: minWidth,
+            safeBounds: safeBounds.map { ($0.minX, $0.maxX) }
+        )
+        let (minY, maxY) = Self.resizeAxis(
+            lower: startingPlacement.frame.minY,
+            upper: startingPlacement.frame.maxY,
+            edge: verticalEdge,
+            delta: delta.height,
+            minSpan: minHeight,
+            safeBounds: safeBounds.map { ($0.minY, $0.maxY) }
+        )
 
         let frame = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         let arrowOffsetX = anchorCalculator.clampedArrowOffsetX(for: frame, anchor: anchor)
         return AnchorPlacement(frame: frame, side: startingPlacement.side, arrowOffsetX: arrowOffsetX)
+    }
+
+    private static func resizeAxis(
+        lower: CGFloat,
+        upper: CGFloat,
+        edge: AxisResizeEdge?,
+        delta: CGFloat,
+        minSpan: CGFloat,
+        safeBounds: (min: CGFloat, max: CGFloat)?
+    ) -> (lower: CGFloat, upper: CGFloat) {
+        guard let edge else { return (lower, upper) }
+        var nextLower = lower
+        var nextUpper = upper
+
+        switch edge {
+        case .lower:
+            let rawLower = min(lower + delta, upper - minSpan)
+            if let safeBounds {
+                nextLower = max(rawLower, safeBounds.min)
+                if nextUpper - nextLower < minSpan {
+                    nextUpper = min(safeBounds.max, nextLower + minSpan)
+                }
+            } else {
+                nextLower = rawLower
+            }
+        case .upper:
+            let rawUpper = max(upper + delta, lower + minSpan)
+            if let safeBounds {
+                nextUpper = min(rawUpper, safeBounds.max)
+                if nextUpper - nextLower < minSpan {
+                    nextLower = max(safeBounds.min, nextUpper - minSpan)
+                }
+            } else {
+                nextUpper = rawUpper
+            }
+        }
+
+        return (nextLower, nextUpper)
     }
 
     public func expandedSourceMaxHeight(forCardHeight cardHeight: CGFloat) -> CGFloat {

@@ -320,7 +320,6 @@ final class FloatingPanelController {
     private var cardContainerView: CardPanelContainerView?
     private var cardHostingView: NSHostingView<PaddedCardPanelView>?
     private var currentCardState: PresentationState?
-    private var currentCardAnchor: AnchorRect?
     private var currentCardPlacement: AnchorPlacement?
     private var manualCardPlacement: AnchorPlacement?
     private var activeResizeSession: ActiveResizeSession?
@@ -435,7 +434,6 @@ final class FloatingPanelController {
             manualCardPlacement = nil
         }
         currentCardState = state
-        currentCardAnchor = anchor
 
         if let manualPlacement = manualCardPlacement {
             presentCard(state: state, placement: manualPlacement, manualHeight: manualPlacement.frame.height)
@@ -548,7 +546,7 @@ final class FloatingPanelController {
     }
 
     private func toggleCardSourceExpansion() {
-        guard let state = currentCardState, let anchor = currentCardAnchor else { return }
+        guard let state = currentCardState, let anchor = activeCardAnchor else { return }
         isCardSourceExpanded.toggle()
         showCard(state: state, anchor: anchor)
     }
@@ -556,7 +554,7 @@ final class FloatingPanelController {
     // MARK: - Manual Resize Lifecycle
 
     private func beginResize(handle: CardResizeHandle, startMouseScreen: CGPoint) {
-        guard let startPlacement = currentCardPlacement, let anchor = currentCardAnchor else { return }
+        guard let startPlacement = currentCardPlacement, let anchor = activeCardAnchor else { return }
         activeResizeSession = ActiveResizeSession(
             handle: handle,
             startMouseScreen: startMouseScreen,
@@ -596,7 +594,6 @@ final class FloatingPanelController {
         cardContainerView = nil
         cardHostingView = nil
         currentCardState = nil
-        currentCardAnchor = nil
         currentCardPlacement = nil
         manualCardPlacement = nil
         activeResizeSession = nil

@@ -346,6 +346,101 @@ struct LocalTranslationTests {
         #expect(local.recordedRequests.count == englishWords.count)
     }
 
+    @Test("Short Latin safeguard only rewrites to English when en -> zh-Hans is installed; otherwise missing-model Latin guesses report their own language")
+    func shortLatinSafeguardRequiresEnglishModelInstalled() async throws {
+        let env = FakeDesktopEnvironment()
+        env.storedAPIKey = nil
+        let local = FakeLocalEngine()
+        local.handler = { text, sourceIdentifier, _ in
+            "[\(sourceIdentifier)] \(text)"
+        }
+
+        let coordinator = PoptransCoordinator(
+            environment: env,
+            allowanceStore: .testConfirmed(),
+            translationClient: GoogleTranslationClient(session: RejectCloudProtocol.session()),
+            localEngine: local
+        )
+
+        let event = SelectionEvent(trigger: .drag, mouseLocation: .zero)
+        let candidateCases: [(text: String, expectedCode: String)] = [
+            ("cat", "tr"),
+            ("menu", "id"),
+            ("hola", "es"),
+        ]
+
+        // 1. When en -> zh-Hans is missingModel, do NOT rewrite low-confidence uninstalled Latin guesses to English.
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(
+            englishToChinese: .missingModel,
+            chineseToEnglish: .installed,
+            installedAdditional: []
+        )
+        for item in candidateCases {
+            env.accessibilitySelection = AccessibilitySelection(text: item.text)
+            await coordinator.handleSelectionEvent(event)
+            await coordinator.triggerBadgeClicked()
+
+            guard case let .error(_, direction, message, _) = coordinator.state else {
+                Issue.record("Expected language-specific missing-model error for '\(item.text)' when en is missing, got \(coordinator.state)")
+                continue
+            }
+            #expect(direction == .zhCN)
+            #expect(message == TranslationError.unavailable(
+                cloud: .missingAPIKey,
+                local: .localModelMissingForLanguage(item.expectedCode)
+            ).userMessage)
+            coordinator.dismiss()
+        }
+        #expect(local.recordedRequests.isEmpty)
+
+        // 2. When en -> zh-Hans is unsupported, still report the candidate's missing-model error rather than rewriting to en.
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(
+            englishToChinese: .unsupported,
+            chineseToEnglish: .installed,
+            installedAdditional: []
+        )
+        for item in candidateCases {
+            env.accessibilitySelection = AccessibilitySelection(text: item.text)
+            await coordinator.handleSelectionEvent(event)
+            await coordinator.triggerBadgeClicked()
+
+            guard case let .error(_, direction, message, _) = coordinator.state else {
+                Issue.record("Expected language-specific missing-model error for '\(item.text)' when en is unsupported, got \(coordinator.state)")
+                continue
+            }
+            #expect(direction == .zhCN)
+            #expect(message == TranslationError.unavailable(
+                cloud: .missingAPIKey,
+                local: .localModelMissingForLanguage(item.expectedCode)
+            ).userMessage)
+            coordinator.dismiss()
+        }
+        #expect(local.recordedRequests.isEmpty)
+
+        // 3. Once en -> zh-Hans is installed, the same short Latin selections fall back to installed English.
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(
+            englishToChinese: .installed,
+            chineseToEnglish: .installed,
+            installedAdditional: []
+        )
+        for item in candidateCases {
+            env.accessibilitySelection = AccessibilitySelection(text: item.text)
+            await coordinator.handleSelectionEvent(event)
+            await coordinator.triggerBadgeClicked()
+
+            guard case let .translated(result, _) = coordinator.state else {
+                Issue.record("Expected English fallback for '\(item.text)' once en is installed, got \(coordinator.state)")
+                continue
+            }
+            #expect(result.engine == .apple)
+            #expect(result.detectedSourceLanguage == "en")
+            #expect(result.badgeLabel == "英语 → 中文")
+            #expect(local.recordedRequests.last?.sourceLanguageIdentifier == "en")
+            coordinator.dismiss()
+        }
+        #expect(local.recordedRequests.count == candidateCases.count)
+    }
+
     @Test("Same-language guard never submits zh-Hans or zh-Hant toward zh-Hans and picks the strongest non-Chinese candidate on mixed selections")
     func sameLanguageGuardAndMixedSelections() async throws {
         let env = FakeDesktopEnvironment()

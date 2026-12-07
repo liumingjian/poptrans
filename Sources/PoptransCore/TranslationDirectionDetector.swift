@@ -16,7 +16,7 @@ public enum TranslationDirectionDetector: Sendable {
     private static let isolatedKanaQuoteChineseConfidence = 0.80
 
     /// Confidence threshold for identifying pure-Kanji Japanese (or pure-Hanja Korean) via `NLLanguageRecognizer`.
-    static let pureCJKNonChineseConfidence = 0.65
+    private static let pureCJKNonChineseConfidence = 0.65
 
     public static func detect(for text: String) -> TranslationDirection {
         var meaningfulCount = 0
@@ -74,7 +74,7 @@ public enum TranslationDirectionDetector: Sendable {
             && cjkCount > nonCJKWordCount * 2
 
         if isCJKDominant || isChineseProseWithEmbeddedCode {
-            if isHighConfidenceNonChineseCJK(in: text) {
+            if highConfidenceNonChineseCJKLanguageCode(in: text) != nil {
                 return .zhCN
             }
             return .en
@@ -83,17 +83,19 @@ public enum TranslationDirectionDetector: Sendable {
         return .zhCN
     }
 
-    private static func isHighConfidenceNonChineseCJK(in text: String) -> Bool {
+    /// Returns `"ja"` or `"ko"` when the CJK unified ideographs in `text` are identified
+    /// as Japanese or Korean with high confidence, or `nil` otherwise.
+    static func highConfidenceNonChineseCJKLanguageCode(in text: String) -> String? {
         let cjkOnly = String(text.unicodeScalars.filter(isCJKUnifiedIdeograph))
         let (dominant, hypotheses) = recognizeCJKLanguage(for: cjkOnly)
-        guard let dominant else { return false }
+        guard let dominant else { return nil }
         if dominant == .japanese, (hypotheses[.japanese] ?? 0) >= pureCJKNonChineseConfidence {
-            return true
+            return "ja"
         }
         if dominant == .korean, (hypotheses[.korean] ?? 0) >= pureCJKNonChineseConfidence {
-            return true
+            return "ko"
         }
-        return false
+        return nil
     }
 
     private static func isIsolatedKanaQuoteInChineseProse(

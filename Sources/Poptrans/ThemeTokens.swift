@@ -1,4 +1,5 @@
 import AppKit
+import PoptransCore
 import SwiftUI
 
 /// Property-wrapper alias for `SwiftUI.State` that bypasses macOS 27 SDK's `SwiftUIMacros.StateMacro`
@@ -12,9 +13,9 @@ enum ThemeTokens {
     static let badgeDiameter: CGFloat = 32
     static let badgeLogoSize: CGFloat = 22
 
-    static let cardWidth: CGFloat = 352
-    static let cardMaxHeight: CGFloat = 360
-    static let cardSourceMaxHeight: CGFloat = 148
+    static let cardWidth: CGFloat = CardResizeGeometry.defaultCardWidth
+    static let cardMaxHeight: CGFloat = CardResizeGeometry.defaultCardMaxHeight
+    static let cardSourceMaxHeight: CGFloat = CardResizeGeometry.defaultExpandedSourceMaxHeight
     static let cardCornerRadius: CGFloat = 13
 
     static let arrowWidth: CGFloat = 12

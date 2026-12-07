@@ -168,14 +168,7 @@ public struct LocalTranslationReadiness: Equatable, Sendable {
 
     /// Extracts the canonical lowercase ISO language subtag from a BCP-47 tag (for example, `"en-GB"` → `"en"`).
     public static func baseLanguageCode(for rawCode: String?) -> String? {
-        guard let normalized = TranslationDirection.normalizeLanguageCode(rawCode) else { return nil }
-        let components = Locale.Components(identifier: normalized)
-        guard let code = components.languageComponents.languageCode?.identifier.lowercased(),
-              !code.isEmpty
-        else {
-            return nil
-        }
-        return code
+        TranslationDirection.baseLanguageCode(for: rawCode)
     }
 
     private static func canonicalizeAdditionalLanguages(
