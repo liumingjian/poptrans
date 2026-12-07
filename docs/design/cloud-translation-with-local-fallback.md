@@ -13,7 +13,7 @@ Use one Google API Key. Add the following controls to the existing translation s
 | Google API Key and connection test | Keep the existing secure input and Keychain storage. |
 | Monthly cloud allowance | Default to 480,000 characters. Accept integers from 0 to 500,000. A value of 0 disables Google requests. |
 | Monthly usage | Show estimated used and remaining characters, a progress bar, and the next reset date in the user's local time zone. |
-| Initial usage | During migration, let the user enter the current month's existing cloud usage before enabling cloud requests. |
+| Usage calibration (optional) | Start automatically at 0 on first launch and reset monthly; allow optional manual calibration of external billing-account usage in Settings at any time. |
 | Apple Translation | Show system support and language availability for Simplified Chinese and English. Offer a language download action when needed. |
 
 Show a short warning at 90% of the configured allowance. When the allowance is exhausted, show `本月 Google 额度已用完，已切换到 Apple 本地翻译`. Show this status in Settings and in the translation card after the first automatic switch in the billing month. Avoid repeated notifications.
@@ -30,7 +30,7 @@ Add a quiet engine label to the translation card footer. Use `Google 翻译` or 
 - If the remaining allowance is smaller than the source string, send the entire string to Apple. Do not split the text or send part of it to Google.
 - Apply the same admission rules to connection tests and manual retries. An explicit Google connection test reports an exhausted allowance instead of sending an extra request. It reports Google connectivity separately from Apple readiness.
 - Changing the allowance or the API Key preserves usage in the current period. Lowering the allowance below current usage disables cloud requests until the next period or an increase within the allowed range.
-- For an existing installation with no usage data, ask for the current billing account translation usage. Allow the user to defer this step and use Apple until the next billing period. For a new installation, require confirmation of zero prior usage before starting the local counter at zero.
+- Start automatically at 0 on fresh installs (and auto-upgrade legacy unconfirmed records) so users can test API connectivity and translate immediately without manual initialization. Keep an optional calibration control in Settings so users who also consume the same billing account from other tools can adjust prior/external usage for the current period without disturbing local reservations.
 
 The local counter estimates usage from this Mac plus the opening usage entered by the user. Google grants a monthly credit at the billing-account level for eligible NMT translation, so other applications, devices, or projects can consume that credit. Label the counter as an estimate and link to Google Cloud Billing. The 20,000-character default buffer reduces risk, but cannot guarantee zero charges. Google Cloud remains the authority for actual charges.
 
@@ -70,7 +70,7 @@ Apple processes translation content on the device. After the required languages 
 3. A cloud timeout or invalid Key uses Apple without a second cloud request. A cancelled request does not start Apple and cannot replace a later selection's result.
 4. A cached translation, local translation, disconnected cloud admission, or failed reservation sends no Google request. A connectivity test and manual retry cannot bypass the allowance.
 5. The counter persists across app restarts. Concurrent admissions cannot exceed the allowance. Changing the Key or allowance cannot reset the counter. Test month boundaries and daylight saving time in Pacific Time.
-6. The migration flow accounts for prior usage or keeps cloud requests disabled until the next month. Unreadable usage data prevents new cloud requests until the user resolves the issue.
+6. New installations and legacy unconfirmed records start counting from 0 automatically without blocking cloud requests; optional manual calibration updates the current period's estimate reversibly and resets on the next billing month. Unreadable usage data prevents new cloud requests until the user resolves the issue.
 7. An allowance of 0 allows local translation without cloud requests. On macOS 14, exhausted allowance produces a clear error with no unguarded cloud request.
 8. On macOS 15 and later, the user can download the two language models in Settings. With the models installed, disconnect from the network and verify successful translation in both directions.
 9. The translation card shows the engine used. The warning and exhausted status reflect the current period and configured allowance. Changing the allowance updates the display.
