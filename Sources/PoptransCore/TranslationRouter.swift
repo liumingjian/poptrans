@@ -69,8 +69,20 @@ public final class TranslationRouter {
         do {
             let readiness = await localEngine.checkReadiness()
             try Task.checkCancellation()
-            if let error = readiness.status(for: direction).error { throw error }
-            let translated = try await localEngine.translate(text: text, direction: direction)
+            let resolvedLanguageCode: String
+            let resolvedLocaleIdentifier: String
+            switch LocalSourceLanguageIdentifier.resolve(text: text, direction: direction, readiness: readiness) {
+            case let .resolved(languageCode, localeIdentifier):
+                resolvedLanguageCode = languageCode
+                resolvedLocaleIdentifier = localeIdentifier
+            case let .failure(error):
+                throw error
+            }
+            let translated = try await localEngine.translate(
+                text: text,
+                sourceLanguageIdentifier: resolvedLocaleIdentifier,
+                direction: direction
+            )
             try Task.checkCancellation()
             let notice: String?
             if case let .cloudAllowance(error) = cloudError {
@@ -78,7 +90,14 @@ public final class TranslationRouter {
             } else {
                 notice = nil
             }
-            return TranslationResult(sourceText: text, translatedText: translated, direction: direction, engine: .apple, allowanceFallbackNotice: notice)
+            return TranslationResult(
+                sourceText: text,
+                translatedText: translated,
+                direction: direction,
+                detectedSourceLanguage: resolvedLanguageCode,
+                engine: .apple,
+                allowanceFallbackNotice: notice
+            )
         } catch {
             try Task.checkCancellation()
             throw TranslationError.unavailable(cloud: cloudError, local: error as? TranslationError ?? .localFailure)

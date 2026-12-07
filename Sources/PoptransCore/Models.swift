@@ -345,7 +345,9 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
     case decodingError
     case localUnsupportedOS
     case localUnsupportedLanguages
+    case localUnsupportedLanguage(String)
     case localModelMissing
+    case localModelMissingForLanguage(String)
     case localFailure
     indirect case unavailable(cloud: TranslationError, local: TranslationError)
 
@@ -372,8 +374,18 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
             return "Apple 本地翻译需要 macOS 15 或更新版本。"
         case .localUnsupportedLanguages:
             return "Apple 本地翻译不支持当前语言。请在设置中检查语言状态。"
+        case let .localUnsupportedLanguage(languageCode):
+            if let name = TranslationDirection.localizedChineseLanguageName(for: languageCode) {
+                return "Apple 本地翻译暂不支持\(name)，请检查 Google API Key 或额度设置。"
+            }
+            return "Apple 本地翻译暂不支持当前语言，请检查 Google API Key 或额度设置。"
         case .localModelMissing:
             return "Apple 本地翻译语言尚未就绪，请在设置中下载英语和简体中文。"
+        case let .localModelMissingForLanguage(languageCode):
+            if let name = TranslationDirection.localizedChineseLanguageName(for: languageCode) {
+                return "Apple 本地翻译尚未下载\(name)模型，请在设置中下载。"
+            }
+            return "Apple 本地翻译尚未下载当前语言模型，请在设置中下载。"
         case .localFailure:
             return "Apple 本地翻译失败，请在设置中检查语言状态后重试。"
         case let .unavailable(cloud, local):
