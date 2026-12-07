@@ -76,15 +76,16 @@ public final class GoogleTranslationClient: Sendable {
         }
 
         guard let decoded = try? JSONDecoder().decode(TranslateResponseBody.self, from: data),
-              let translatedText = decoded.data.translations.first?.translatedText
+              let firstTranslation = decoded.data.translations.first
         else {
             throw TranslationError.decodingError
         }
 
         return TranslationResult(
             sourceText: text,
-            translatedText: translatedText,
-            direction: direction
+            translatedText: firstTranslation.translatedText,
+            direction: direction,
+            detectedSourceLanguage: firstTranslation.detectedSourceLanguage
         )
     }
 
@@ -122,6 +123,7 @@ private struct TranslateResponseBody: Decodable {
     struct DataPayload: Decodable {
         struct Translation: Decodable {
             let translatedText: String
+            let detectedSourceLanguage: String?
         }
         let translations: [Translation]
     }
