@@ -474,6 +474,7 @@ private final class UserDefaultsBackedEnvironment: DesktopEnvironment {
     func pasteboardChangeCount() -> Int { base.pasteboardChangeCount() }
     func snapshotPasteboard() -> PasteboardSnapshot { base.snapshotPasteboard() }
     func simulateCopyKeystroke() { base.simulateCopyKeystroke() }
+    func pasteboardTypes() -> Set<String> { base.pasteboardTypes() }
     func readPasteboardPlainText() -> String? { base.readPasteboardPlainText() }
     func restorePasteboard(_ snapshot: PasteboardSnapshot, transientAndConcealed: Bool) {
         base.restorePasteboard(snapshot, transientAndConcealed: transientAndConcealed)

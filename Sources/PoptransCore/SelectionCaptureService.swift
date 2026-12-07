@@ -11,6 +11,32 @@ public struct SelectionCaptureService {
     public static let defaultCopyPollAttempts: Int = 8
     public static let defaultCopyPollIntervalMs: UInt64 = 15
 
+    /// Native AppKit file-manager apps whose items respond to `⌘C` by copying file references
+    /// (putting the filename into plain text and flashing the Edit menu) while their real text
+    /// controls (search field, Get Info, inline rename) already expose `AXSelectedText`.
+    public static let clipboardFallbackExcludedBundleIDs: Set<String> = [
+        "com.apple.finder",
+    ]
+
+    /// Pasteboard UTIs / legacy types representing filesystem items or file promises rather than text.
+    /// macOS Finder, Open/Save sheets, and file navigators populate `public.utf8-plain-text` with the
+    /// filename alongside these types, which must not be misidentified as a text Selection.
+    public static let nonTextPasteboardTypes: Set<String> = [
+        "public.file-url",
+        "NSFilenamesPboardType",
+        "com.apple.pasteboard.promised-file-url",
+        "com.apple.pasteboard.promised-file-content-type",
+        "com.apple.NSFilePromiseItemMetaData",
+        "Apple files promise pasteboard type",
+        "com.apple.finder.noderef",
+        "com.apple.finder.node",
+        "CorePasteboardFlavorType 0x6675726C",
+    ]
+
+    public static func isNonTextPasteboard(_ types: Set<String>) -> Bool {
+        !types.isDisjoint(with: nonTextPasteboardTypes)
+    }
+
     private let copyPollAttempts: Int
     private let copyPollIntervalMs: UInt64
 
@@ -56,6 +82,12 @@ public struct SelectionCaptureService {
             return (axSelection.text, anchor)
         }
 
+        if let bundleID = environment.frontmostApplication()?.bundleIdentifier,
+           Self.clipboardFallbackExcludedBundleIDs.contains(bundleID)
+        {
+            return nil
+        }
+
         return await captureViaTransientClipboard(event: event, environment: environment)
     }
 
@@ -86,6 +118,10 @@ public struct SelectionCaptureService {
         }
 
         guard !Task.isCancelled, didIncrement else {
+            return nil
+        }
+
+        guard !Self.isNonTextPasteboard(environment.pasteboardTypes()) else {
             return nil
         }
 

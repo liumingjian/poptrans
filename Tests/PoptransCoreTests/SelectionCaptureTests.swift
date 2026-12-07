@@ -844,6 +844,136 @@ struct SelectionCaptureTests {
         #expect(env.snapshotPasteboardCallCount == 0)
         #expect(env.simulateCopyCallCount == 0)
     }
+
+    // MARK: - Slice 7: Non-Text File & Finder False-Positive Guards
+
+    @MainActor
+    @Test("Finder double-click or drag without AX text selection skips clipboard fallback completely while real AX text still captures")
+    func finderDoubleClickSkipsClipboardFallbackWhileAXTextStillWorks() async {
+        let env = FakeDesktopEnvironment()
+        let finder = AppIdentity(bundleIdentifier: "com.apple.finder", localizedName: "Finder")
+        env.frontmostApp = finder
+        env.accessibilitySelection = nil
+        env.currentPasteboardChangeCount = 10
+        env.onSimulateCopy = { fake in
+            fake.currentPasteboardChangeCount += 1
+            fake.currentPasteboardPlainText = "Quarterly Report.pdf"
+            fake.currentPasteboardSnapshot = PasteboardSnapshot(items: [
+                PasteboardItemSnapshot(dataByType: [
+                    "public.file-url": Data("file:///Users/test/Quarterly%20Report.pdf".utf8),
+                    "NSFilenamesPboardType": Data("plist".utf8),
+                    "public.utf8-plain-text": Data("Quarterly Report.pdf".utf8),
+                ]),
+            ])
+        }
+
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
+
+        for trigger in [SelectionTriggerKind.doubleClick, .drag, .tripleClick] {
+            await coordinator.handleSelectionEvent(
+                SelectionEvent(trigger: trigger, mouseLocation: CGPoint(x: 320, y: 440))
+            )
+            #expect(coordinator.state == .idle, "Expected Finder \(trigger) without AX text to stay idle")
+        }
+
+        // Must never inject Cmd+C or touch pasteboard when Finder has no AX text selection
+        #expect(env.simulateCopyCallCount == 0)
+        #expect(env.snapshotPasteboardCallCount == 0)
+
+        // Genuine text selection in Finder (e.g., Search field or Get Info comments via AX) still works
+        let axBounds = CGRect(x: 200, y: 600, width: 110, height: 18)
+        env.accessibilitySelection = AccessibilitySelection(text: "Release Notes", bounds: axBounds)
+        await coordinator.handleSelectionEvent(
+            SelectionEvent(trigger: .doubleClick, mouseLocation: CGPoint(x: 250, y: 609))
+        )
+        #expect(coordinator.state == .badgeVisible(
+            SelectionSnapshot(text: "Release Notes", sourceApp: finder),
+            AnchorRect(rect: axBounds)
+        ))
+        #expect(env.simulateCopyCallCount == 0)
+    }
+
+    @MainActor
+    @Test("Clipboard fallback rejects file-reference pasteboards from any app, restores original pasteboard, and still accepts rich web text")
+    func fileReferencePasteboardIsRejectedAndRestoredWhileRichWebTextPasses() async throws {
+        let fileTypes = [
+            "public.file-url",
+            "NSFilenamesPboardType",
+            "com.apple.pasteboard.promised-file-url",
+            "com.apple.NSFilePromiseItemMetaData",
+            "Apple files promise pasteboard type",
+            "com.apple.finder.noderef",
+            "com.apple.finder.node",
+            "CorePasteboardFlavorType 0x6675726C",
+        ]
+
+        for fileType in fileTypes {
+            let env = FakeDesktopEnvironment()
+            env.frontmostApp = AppIdentity(bundleIdentifier: "com.apple.dt.Xcode", localizedName: "Xcode")
+            env.accessibilitySelection = nil
+            let originalSnapshot = PasteboardSnapshot(items: [
+                PasteboardItemSnapshot(dataByType: [
+                    "public.utf8-plain-text": Data("existing user clipboard".utf8),
+                ]),
+            ])
+            env.currentPasteboardSnapshot = originalSnapshot
+            env.currentPasteboardPlainText = "existing user clipboard"
+            env.currentPasteboardChangeCount = 20
+
+            env.onSimulateCopy = { fake in
+                fake.currentPasteboardChangeCount += 1
+                fake.currentPasteboardPlainText = "PoptransApp.swift"
+                fake.currentPasteboardSnapshot = PasteboardSnapshot(items: [
+                    PasteboardItemSnapshot(dataByType: [
+                        fileType: Data("file:///tmp/PoptransApp.swift".utf8),
+                        "public.utf8-plain-text": Data("PoptransApp.swift".utf8),
+                    ]),
+                ])
+            }
+
+            let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
+            await coordinator.handleSelectionEvent(
+                SelectionEvent(trigger: .doubleClick, mouseLocation: CGPoint(x: 180, y: 420))
+            )
+
+            #expect(coordinator.state == .idle, "Expected pasteboard carrying \(fileType) to be ignored")
+            #expect(env.readPasteboardPlainTextCallCount == 0)
+            let restoration = try #require(
+                env.restoredPasteboards.first,
+                "Expected original pasteboard restoration after rejecting \(fileType)"
+            )
+            #expect(restoration.snapshot == originalSnapshot)
+            #expect(restoration.transientAndConcealed == true)
+            #expect(env.currentPasteboardSnapshot == originalSnapshot)
+        }
+
+        // Rich web text with public.url + public.html + public.utf8-plain-text must still be accepted
+        let webEnv = FakeDesktopEnvironment()
+        webEnv.frontmostApp = AppIdentity(bundleIdentifier: "com.google.Chrome", localizedName: "Google Chrome")
+        webEnv.accessibilitySelection = nil
+        webEnv.currentPasteboardChangeCount = 5
+        webEnv.onSimulateCopy = { fake in
+            fake.currentPasteboardChangeCount += 1
+            fake.currentPasteboardPlainText = "Documentation link text"
+            fake.currentPasteboardSnapshot = PasteboardSnapshot(items: [
+                PasteboardItemSnapshot(dataByType: [
+                    "public.utf8-plain-text": Data("Documentation link text".utf8),
+                    "public.html": Data("<a href=\"https://example.com\">Documentation link text</a>".utf8),
+                    "public.url": Data("https://example.com".utf8),
+                ]),
+            ])
+        }
+
+        let webCoordinator = PoptransCoordinator(environment: webEnv, allowanceStore: .testConfirmed())
+        let clickPoint = CGPoint(x: 400, y: 500)
+        await webCoordinator.handleSelectionEvent(
+            SelectionEvent(trigger: .drag, mouseLocation: clickPoint)
+        )
+        #expect(webCoordinator.state == .badgeVisible(
+            SelectionSnapshot(text: "Documentation link text", sourceApp: webEnv.frontmostApp),
+            .point(clickPoint)
+        ))
+    }
 }
 
 /// Deterministic `DesktopEnvironment` wrapper that pauses `sleep(milliseconds:)` on a continuation
@@ -891,6 +1021,7 @@ private final class ControllableSleepDesktopEnvironment: DesktopEnvironment {
         return snapshot
     }
     func simulateCopyKeystroke() { base.simulateCopyKeystroke() }
+    func pasteboardTypes() -> Set<String> { base.pasteboardTypes() }
     func readPasteboardPlainText() -> String? { base.readPasteboardPlainText() }
     func restorePasteboard(_ snapshot: PasteboardSnapshot, transientAndConcealed: Bool) {
         base.restorePasteboard(snapshot, transientAndConcealed: transientAndConcealed)
@@ -942,6 +1073,7 @@ private final class SleepHookDesktopEnvironment: DesktopEnvironment {
     func pasteboardChangeCount() -> Int { base.pasteboardChangeCount() }
     func snapshotPasteboard() -> PasteboardSnapshot { base.snapshotPasteboard() }
     func simulateCopyKeystroke() { base.simulateCopyKeystroke() }
+    func pasteboardTypes() -> Set<String> { base.pasteboardTypes() }
     func readPasteboardPlainText() -> String? { base.readPasteboardPlainText() }
     func restorePasteboard(_ snapshot: PasteboardSnapshot, transientAndConcealed: Bool) {
         base.restorePasteboard(snapshot, transientAndConcealed: transientAndConcealed)
