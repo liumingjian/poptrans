@@ -651,7 +651,7 @@ extension CacheAndReadingTests {
     func retryCannotBypassExhaustion() async throws {
         let env = FakeDesktopEnvironment()
         let local = FakeLocalEngine()
-        local.handler = { _, _ in throw TranslationError.localFailure }
+        local.handler = { _, _, _ in throw TranslationError.localFailure }
         let allowance = CloudTranslationAllowanceStore.testConfirmed()
         try allowance.setLimit(5)
         let coordinator = PoptransCoordinator(environment: env, allowanceStore: allowance,

@@ -16,7 +16,7 @@ public enum TranslationDirectionDetector: Sendable {
     private static let isolatedKanaQuoteChineseConfidence = 0.80
 
     /// Confidence threshold for identifying pure-Kanji Japanese (or pure-Hanja Korean) via `NLLanguageRecognizer`.
-    private static let pureCJKNonChineseConfidence = 0.65
+    static let pureCJKNonChineseConfidence = 0.65
 
     public static func detect(for text: String) -> TranslationDirection {
         var meaningfulCount = 0
@@ -121,7 +121,7 @@ public enum TranslationDirectionDetector: Sendable {
         return (recognizer.dominantLanguage, recognizer.languageHypotheses(withMaximum: cjkLanguages.count))
     }
 
-    private static func isJapaneseKana(_ scalar: Unicode.Scalar) -> Bool {
+    static func isJapaneseKana(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
         case 0x3040...0x309F,   // Hiragana
              0x30A0...0x30FF,   // Katakana
@@ -134,7 +134,7 @@ public enum TranslationDirectionDetector: Sendable {
         }
     }
 
-    private static func isKoreanHangul(_ scalar: Unicode.Scalar) -> Bool {
+    static func isKoreanHangul(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
         case 0xAC00...0xD7A3, // Hangul Syllables
              0x1100...0x11FF, // Hangul Jamo
@@ -147,7 +147,7 @@ public enum TranslationDirectionDetector: Sendable {
         }
     }
 
-    private static func isCJKUnifiedIdeograph(_ scalar: Unicode.Scalar) -> Bool {
+    static func isCJKUnifiedIdeograph(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
         case 0x3400...0x4DBF,   // CJK Unified Ideographs Extension A
              0x4E00...0x9FFF,   // CJK Unified Ideographs
