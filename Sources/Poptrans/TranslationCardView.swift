@@ -453,7 +453,7 @@ struct TranslationCardView: View {
     private var directionLabel: String {
         switch state {
         case let .loading(_, direction, _): direction.badgeLabel
-        case let .translated(result, _): result.direction.badgeLabel
+        case let .translated(result, _): result.badgeLabel
         case let .error(_, direction, _, _): direction.badgeLabel
         case .badgeVisible, .idle: ""
         }
