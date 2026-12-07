@@ -28,6 +28,7 @@ public final class PoptransCoordinator {
     private let selectionCapture: SelectionCaptureService
     private let noiseFilter: SelectionNoiseFilter
     private let anchorCalculator: AnchorCalculator
+    private let cardResizeGeometry: CardResizeGeometry
     private let dismissalPolicy: DismissalPolicy
 
     private var captureGeneration: UInt64 = 0
@@ -56,6 +57,7 @@ public final class PoptransCoordinator {
         self.selectionCapture = selectionCapture
         self.noiseFilter = noiseFilter
         self.anchorCalculator = anchorCalculator
+        self.cardResizeGeometry = CardResizeGeometry(anchorCalculator: anchorCalculator)
         self.dismissalPolicy = dismissalPolicy
         self.exclusionStore = exclusionStore
         self.exclusionStore.load(from: environment)
@@ -280,7 +282,7 @@ public final class PoptransCoordinator {
         }
     }
 
-    // MARK: - Placement Helper
+    // MARK: - Placement & Resize Geometry
 
     public func placement(
         for panelSize: CGSize,
@@ -291,6 +293,36 @@ public final class PoptransCoordinator {
             anchor: anchor,
             screenFrames: environment.screenVisibleFrames()
         )
+    }
+
+    public func resizedCardPlacement(
+        from startingPlacement: AnchorPlacement,
+        handle: CardResizeHandle,
+        delta: CGSize,
+        anchor: AnchorRect
+    ) -> AnchorPlacement {
+        cardResizeGeometry.resizedPlacement(
+            from: startingPlacement,
+            handle: handle,
+            delta: delta,
+            anchor: anchor,
+            screenFrames: environment.screenVisibleFrames()
+        )
+    }
+
+    public func expandedSourceMaxHeight(forCardHeight cardHeight: CGFloat) -> CGFloat {
+        cardResizeGeometry.expandedSourceMaxHeight(forCardHeight: cardHeight)
+    }
+
+    public func cardResizeHandle(
+        at point: CGPoint,
+        in cardBodyFrame: CGRect
+    ) -> CardResizeHandle? {
+        cardResizeGeometry.resizeHandle(at: point, in: cardBodyFrame)
+    }
+
+    public func cardInteractiveHitFrame(for cardBodyFrame: CGRect) -> CGRect {
+        cardResizeGeometry.interactiveHitFrame(for: cardBodyFrame)
     }
 
     // MARK: - Internal Helpers
