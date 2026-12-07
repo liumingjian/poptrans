@@ -6,11 +6,134 @@ public enum TranslationDirection: String, Sendable, Equatable, Hashable {
     case en = "en"
     case zhCN = "zh-CN"
 
+    private static let simplifiedChineseLocale = Locale(identifier: "zh-Hans")
+    private static let nonLanguageCodes: Set<String> = ["und", "zxx", "mul", "mis"]
+
+    /// Default card badge label before a Translation Engine reports a concrete Source Language.
     public var badgeLabel: String {
         switch self {
-        case .en: "中文 → EN"
-        case .zhCN: "EN → 中文"
+        case .en: "中文 → 英文"
+        case .zhCN: "自动 → 中文"
         }
+    }
+
+    /// Formats the card badge label for a completed translation using an optional engine-reported
+    /// BCP-47 Source Language code. Falls back to `自动 → 中文` when missing, unformattable,
+    /// or Simplified Chinese on a `.zhCN`-targeted Selection.
+    public func badgeLabel(sourceLanguageCode: String?) -> String {
+        switch self {
+        case .en:
+            return "中文 → 英文"
+        case .zhCN:
+            guard let name = Self.localizedSourceNameForSimplifiedChineseTarget(sourceLanguageCode) else {
+                return badgeLabel
+            }
+            return "\(name) → 中文"
+        }
+    }
+
+    /// Normalizes a raw BCP-47 / ISO language tag (trimming whitespace, replacing `_` with `-`,
+    /// and canonicalizing subtag casing). Returns `nil` for empty or syntactically invalid values.
+    public static func normalizeLanguageCode(_ rawCode: String?) -> String? {
+        guard let rawCode else { return nil }
+        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let subtags = trimmed
+            .replacingOccurrences(of: "_", with: "-")
+            .split(separator: "-", omittingEmptySubsequences: false)
+        guard !subtags.isEmpty else { return nil }
+
+        var normalized: [String] = []
+        normalized.reserveCapacity(subtags.count)
+        for (index, subtag) in subtags.enumerated() {
+            guard !subtag.isEmpty, subtag.unicodeScalars.allSatisfy(Self.isASCIIAlphanumeric) else {
+                return nil
+            }
+            let token = String(subtag)
+            if index == 0 {
+                normalized.append(token.lowercased())
+            } else if token.count == 4, token.unicodeScalars.allSatisfy(Self.isASCIILetter) {
+                normalized.append(token.prefix(1).uppercased() + token.dropFirst().lowercased())
+            } else if token.count == 2, token.unicodeScalars.allSatisfy(Self.isASCIILetter) {
+                normalized.append(token.uppercased())
+            } else {
+                normalized.append(token.lowercased())
+            }
+        }
+        return normalized.joined(separator: "-")
+    }
+
+    /// Formats a BCP-47 language code as a localized Simplified Chinese language name
+    /// (for example, `"ja"` → `"日语"`, `"fr"` → `"法语"`, `"zh-TW"` → `"繁体中文"`).
+    public static func localizedChineseLanguageName(for rawCode: String?) -> String? {
+        guard let parsed = parseLanguageCode(rawCode) else { return nil }
+        if parsed.language == "zh" {
+            if parsed.isTraditionalChinese {
+                return "繁体中文"
+            }
+            if parsed.script == "Hans" || parsed.region == "CN" || parsed.region == "SG" {
+                return "简体中文"
+            }
+            return "中文"
+        }
+        return lookupLocalizedChineseName(language: parsed.language, normalized: parsed.normalized)
+    }
+
+    private struct ParsedLanguageCode {
+        let normalized: String
+        let language: String
+        let script: String?
+        let region: String?
+
+        var isTraditionalChinese: Bool {
+            script == "Hant" || (script == nil && (region == "TW" || region == "HK" || region == "MO"))
+        }
+    }
+
+    private static func parseLanguageCode(_ rawCode: String?) -> ParsedLanguageCode? {
+        guard let normalized = normalizeLanguageCode(rawCode) else { return nil }
+        let components = Locale.Components(identifier: normalized)
+        guard let language = components.languageComponents.languageCode?.identifier.lowercased(),
+              (2...3).contains(language.count),
+              language.unicodeScalars.allSatisfy(Self.isASCIILetter),
+              !nonLanguageCodes.contains(language)
+        else {
+            return nil
+        }
+        return ParsedLanguageCode(
+            normalized: normalized,
+            language: language,
+            script: components.languageComponents.script?.identifier,
+            region: components.languageComponents.region?.identifier.uppercased()
+        )
+    }
+
+    private static func localizedSourceNameForSimplifiedChineseTarget(_ rawCode: String?) -> String? {
+        guard let parsed = parseLanguageCode(rawCode) else { return nil }
+        if parsed.language == "zh" {
+            return parsed.isTraditionalChinese ? "繁体中文" : nil
+        }
+        return lookupLocalizedChineseName(language: parsed.language, normalized: parsed.normalized)
+    }
+
+    private static func lookupLocalizedChineseName(language: String, normalized: String) -> String? {
+        guard let name = simplifiedChineseLocale.localizedString(forLanguageCode: language),
+              !name.isEmpty,
+              name.caseInsensitiveCompare(language) != .orderedSame,
+              name.caseInsensitiveCompare(normalized) != .orderedSame
+        else {
+            return nil
+        }
+        return name
+    }
+
+    private static func isASCIILetter(_ scalar: Unicode.Scalar) -> Bool {
+        (0x41...0x5A).contains(scalar.value) || (0x61...0x7A).contains(scalar.value)
+    }
+
+    private static func isASCIIAlphanumeric(_ scalar: Unicode.Scalar) -> Bool {
+        isASCIILetter(scalar) || (0x30...0x39).contains(scalar.value)
     }
 }
 
@@ -132,24 +255,42 @@ public struct TranslationResult: Sendable, Equatable {
     public let sourceText: String
     public let translatedText: String
     public let direction: TranslationDirection
+    public let detectedSourceLanguage: String?
 
     public let engine: TranslationEngine
     public let isCached: Bool
     public let allowanceFallbackNotice: String?
 
     public var engineLabel: String { engine.label + (isCached ? " · 缓存" : "") }
+    public var badgeLabel: String { direction.badgeLabel(sourceLanguageCode: detectedSourceLanguage) }
 
-    public init(sourceText: String, translatedText: String, direction: TranslationDirection, engine: TranslationEngine = .google, isCached: Bool = false, allowanceFallbackNotice: String? = nil) {
+    public init(
+        sourceText: String,
+        translatedText: String,
+        direction: TranslationDirection,
+        detectedSourceLanguage: String? = nil,
+        engine: TranslationEngine = .google,
+        isCached: Bool = false,
+        allowanceFallbackNotice: String? = nil
+    ) {
         self.sourceText = sourceText
         self.translatedText = translatedText
         self.direction = direction
+        self.detectedSourceLanguage = TranslationDirection.normalizeLanguageCode(detectedSourceLanguage)
         self.engine = engine
         self.isCached = isCached
         self.allowanceFallbackNotice = allowanceFallbackNotice
     }
 
     public func asCached() -> TranslationResult {
-        TranslationResult(sourceText: sourceText, translatedText: translatedText, direction: direction, engine: engine, isCached: true)
+        TranslationResult(
+            sourceText: sourceText,
+            translatedText: translatedText,
+            direction: direction,
+            detectedSourceLanguage: detectedSourceLanguage,
+            engine: engine,
+            isCached: true
+        )
     }
 }
 
