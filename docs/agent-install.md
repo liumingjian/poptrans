@@ -79,6 +79,6 @@ Report the installed version/commit, signing mode, and give only the interactive
 
 1. **Permissions**: System Settings → Privacy & Security (`系统设置 → 隐私与安全性`) → enable **Accessibility (`辅助功能`)** and **Input Monitoring (`输入监控`)** for Poptrans (relaunch Poptrans if macOS prompts).
 2. **Translation Engine** (in Poptrans Settings):
-   - **macOS 15+ (offline, no API key)**: click **Download English and Simplified Chinese (`下载英语和简体中文`)** under Apple Translation; wait until both directions show Downloaded (`已下载`).
+   - **macOS 15+ (offline, no API key)**: click **Download English and Simplified Chinese (`下载英语和简体中文`)** under Apple Translation; wait until both directions show Downloaded (`已下载`). To translate additional languages offline (such as Japanese, Korean, French, or German), optionally expand **更多离线语言（译为简体中文）** underneath and download them on demand.
    - **Google Cloud Translation v2 (optional; required on macOS 14)**: paste an API Key, click **Save (`保存`)**, then **Test Connection (`测试连接`)**. Monthly allowance starts automatically at `0` and resets on the 1st of each month (Pacific Time).
 3. **Quick test**: drag or double-click text in any non-terminal app (7 standalone terminals are excluded by default) and click the floating Trigger Badge.

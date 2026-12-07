@@ -80,6 +80,8 @@ public struct LocalLanguageAvailability: Equatable, Hashable, Sendable, Identifi
 }
 
 public struct LocalTranslationReadiness: Equatable, Sendable {
+    private static let simplifiedChineseLocale = Locale(identifier: "zh-Hans")
+
     public let englishToChinese: LocalLanguageStatus
     public let chineseToEnglish: LocalLanguageStatus
     /// Deduplicated macOS-supported non-Chinese, non-English languages translating to `zh-Hans`,
@@ -93,7 +95,11 @@ public struct LocalTranslationReadiness: Equatable, Sendable {
     ) {
         self.englishToChinese = englishToChinese
         self.chineseToEnglish = chineseToEnglish
-        self.additionalLanguages = Self.canonicalizeAdditionalLanguages(additionalLanguages)
+        if englishToChinese == .unsupportedOS || chineseToEnglish == .unsupportedOS {
+            self.additionalLanguages = []
+        } else {
+            self.additionalLanguages = Self.canonicalizeAdditionalLanguages(additionalLanguages)
+        }
     }
 
     public static let checking = Self(englishToChinese: .checking, chineseToEnglish: .checking)
@@ -109,6 +115,17 @@ public struct LocalTranslationReadiness: Equatable, Sendable {
 
     public var installedAdditionalLanguageCount: Int {
         additionalLanguages.filter { $0.status == .installed }.count
+    }
+
+    /// Collapsed summary text for the Settings additional offline languages disclosure section.
+    public var additionalLanguagesSummary: String {
+        if isUnsupportedOS {
+            return LocalLanguageStatus.unsupportedOS.label
+        }
+        if additionalLanguages.isEmpty, englishToChinese == .checking || chineseToEnglish == .checking {
+            return LocalLanguageStatus.checking.label
+        }
+        return "已下载 \(installedAdditionalLanguageCount) / \(additionalLanguages.count)"
     }
 
     public func status(for direction: TranslationDirection) -> LocalLanguageStatus {
@@ -180,7 +197,7 @@ public struct LocalTranslationReadiness: Equatable, Sendable {
                 status: entry.status
             )
             if let existing = byCode[base] {
-                if statusPriority(normalizedEntry.status) > statusPriority(existing.status) {
+                if shouldPrefer(normalizedEntry, over: existing) {
                     byCode[base] = normalizedEntry
                 }
             } else {
@@ -188,12 +205,32 @@ public struct LocalTranslationReadiness: Equatable, Sendable {
             }
         }
         return byCode.values.sorted { lhs, rhs in
-            let order = lhs.localizedChineseName.localizedCompare(rhs.localizedChineseName)
+            let order = lhs.localizedChineseName.compare(
+                rhs.localizedChineseName,
+                locale: Self.simplifiedChineseLocale
+            )
             if order != .orderedSame {
                 return order == .orderedAscending
             }
             return lhs.languageCode < rhs.languageCode
         }
+    }
+
+    private static func shouldPrefer(
+        _ candidate: LocalLanguageAvailability,
+        over existing: LocalLanguageAvailability
+    ) -> Bool {
+        let candidatePriority = statusPriority(candidate.status)
+        let existingPriority = statusPriority(existing.status)
+        if candidatePriority != existingPriority {
+            return candidatePriority > existingPriority
+        }
+        let candidateIsBase = candidate.localeIdentifier == candidate.languageCode
+        let existingIsBase = existing.localeIdentifier == existing.languageCode
+        if candidateIsBase != existingIsBase {
+            return candidateIsBase
+        }
+        return candidate.localeIdentifier < existing.localeIdentifier
     }
 
     private static func statusPriority(_ status: LocalLanguageStatus) -> Int {
