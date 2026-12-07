@@ -21,7 +21,7 @@ Any input or idle timeout (keypress, scroll, outside click, window switch, or 3.
 _Avoid_: Cancel, blur, hide trigger
 
 **Translation Card**:
-The minimalist floating reading panel anchored to a **Selection** with a directional pointer, displaying the original text alongside its translation, offering one-click copy and automatic dismissal.
+The minimalist floating reading panel anchored to a **Selection** with a directional pointer, displaying the original text alongside its translation, supporting per-card edge and corner resizing, one-click copy, and automatic dismissal.
 _Avoid_: Popup, modal, dialog, tooltip
 
 **Exclusion List**:
@@ -29,8 +29,12 @@ The set of desktop applications (identified by application identity, pre-populat
 _Avoid_: Blacklist, blocklist, ignore list
 
 **Translation Direction**:
-The automatically chosen target language for a **Selection**: English when Chinese characters make up more than half of the meaningful characters, and Simplified Chinese otherwise.
+The automatically chosen target language for a **Selection**: English when the **Selection** is Chinese (Simplified or Traditional), and Simplified Chinese for any other language.
 _Avoid_: Language pair, routing rule
+
+**Source Language**:
+The language of a **Selection** as identified for on-device routing or reported by the **Translation Engine**, shown on the **Translation Card** and retained in the **Translation Cache**.
+_Avoid_: Input locale, origin language, detected code
 
 **Translation Cache**:
 An in-memory, session-only store of up to 100 recent **Selection** translations that avoids redundant API calls and persists nothing to disk.
