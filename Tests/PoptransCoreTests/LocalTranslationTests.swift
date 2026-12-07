@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import os
 import PoptransCore
 import Testing
@@ -666,6 +667,219 @@ struct LocalTranslationTests {
         #expect(coordinator.localReadiness.localeIdentifierToSimplifiedChinese(for: "ar") == "ar-AE")
         #expect(coordinator.localReadiness.statusToSimplifiedChinese(for: "el") == .unsupported)
         #expect(coordinator.localReadiness.statusToSimplifiedChinese(for: "zh-Hant") == .unsupported)
+    }
+
+    @Test("Settings additional language list formats collapsed summary, deduplicates variants deterministically, and clears entries on unsupported OS")
+    func settingsAdditionalLanguagesSummaryDeduplicationAndUnsupportedOS() async {
+        let env = FakeDesktopEnvironment()
+        env.storedAPIKey = nil
+        let local = FakeLocalEngine()
+        let coordinator = PoptransCoordinator(
+            environment: env,
+            allowanceStore: .testConfirmed(),
+            localEngine: local
+        )
+
+        // Before initial refresh, summary reflects checking state.
+        #expect(coordinator.localReadiness == .checking)
+        #expect(coordinator.localReadiness.additionalLanguages.isEmpty)
+        #expect(coordinator.localReadiness.additionalLanguagesSummary == "检查中…")
+
+        // Simulate macOS supportedLanguages including en, en-GB, zh, zh-TW, and all 17 additional languages.
+        var simulatedEntries = FakeLocalEngine.defaultAdditionalLanguageSpecs.map { spec in
+            LocalLanguageAvailability(
+                languageCode: spec.code,
+                localeIdentifier: spec.locale,
+                status: .missingModel
+            )
+        }
+        simulatedEntries.append(contentsOf: [
+            LocalLanguageAvailability(languageCode: "en", localeIdentifier: "en", status: .installed),
+            LocalLanguageAvailability(languageCode: "en-GB", localeIdentifier: "en-GB", status: .missingModel),
+            LocalLanguageAvailability(languageCode: "zh", localeIdentifier: "zh", status: .unsupported),
+            LocalLanguageAvailability(languageCode: "zh-TW", localeIdentifier: "zh-TW", status: .unsupported),
+            // Duplicate regional variant with equal status must deduplicate deterministically regardless of order.
+            LocalLanguageAvailability(languageCode: "pt-PT", localeIdentifier: "pt-PT", status: .missingModel),
+            LocalLanguageAvailability(languageCode: "pt-BR", localeIdentifier: "pt-BR", status: .missingModel),
+        ])
+
+        local.readiness = LocalTranslationReadiness(
+            englishToChinese: .installed,
+            chineseToEnglish: .installed,
+            additionalLanguages: simulatedEntries
+        )
+        await coordinator.refreshLocalReadiness()
+
+        let readiness = coordinator.localReadiness
+        #expect(readiness.additionalLanguages.count == 17)
+        #expect(readiness.installedAdditionalLanguageCount == 0)
+        #expect(readiness.additionalLanguagesSummary == "已下载 0 / 17")
+        #expect(!readiness.additionalLanguages.contains(where: { $0.languageCode == "en" || $0.languageCode == "zh" }))
+        #expect(readiness.additionalLanguages.first(where: { $0.languageCode == "ja" })?.localizedChineseName == "日语")
+        #expect(readiness.additionalLanguages.first(where: { $0.languageCode == "ar" })?.localeIdentifier == "ar-AE")
+        #expect(readiness.additionalLanguages.first(where: { $0.languageCode == "pt" })?.localeIdentifier == "pt")
+
+        // Reversed input order produces the exact same canonicalized list.
+        let reversedReadiness = LocalTranslationReadiness(
+            englishToChinese: .installed,
+            chineseToEnglish: .installed,
+            additionalLanguages: Array(simulatedEntries.reversed())
+        )
+        #expect(reversedReadiness.additionalLanguages == readiness.additionalLanguages)
+
+        // Unsupported OS (macOS 14) never exposes additional languages even if entries are passed in.
+        local.readiness = LocalTranslationReadiness(
+            englishToChinese: .unsupportedOS,
+            chineseToEnglish: .unsupportedOS,
+            additionalLanguages: simulatedEntries
+        )
+        await coordinator.refreshLocalReadiness()
+        #expect(coordinator.localReadiness.isUnsupportedOS)
+        #expect(coordinator.localReadiness.additionalLanguages.isEmpty)
+        #expect(coordinator.localReadiness.installedAdditionalLanguageCount == 0)
+    }
+
+    @Test("Live readiness refresh tracks per-language download transitions, unblocks offline retry, and avoids redundant observation updates when unchanged")
+    func liveReadinessRefreshAcrossDownloadTransitions() async throws {
+        let env = FakeDesktopEnvironment()
+        env.storedAPIKey = nil
+        let local = FakeLocalEngine()
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(installedAdditional: [])
+        local.handler = { text, sourceIdentifier, direction in
+            "[\(sourceIdentifier)->\(direction.rawValue)] \(text)"
+        }
+
+        let coordinator = PoptransCoordinator(
+            environment: env,
+            allowanceStore: .testConfirmed(),
+            translationClient: GoogleTranslationClient(session: RejectCloudProtocol.session()),
+            localEngine: local
+        )
+
+        // Initial refresh: 0 / 17 installed.
+        await coordinator.refreshLocalReadiness()
+        #expect(coordinator.localReadiness.installedAdditionalLanguageCount == 0)
+        #expect(coordinator.localReadiness.additionalLanguagesSummary == "已下载 0 / 17")
+        #expect(coordinator.localReadiness.additionalLanguages.first(where: { $0.languageCode == "ja" })?.status == .missingModel)
+        #expect(coordinator.localReadiness.additionalLanguages.first(where: { $0.languageCode == "ja" })?.status.label == "未下载")
+
+        // Polling with unchanged readiness does not fire spurious observation invalidations.
+        let observedUnchangedMutation = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = coordinator.localReadiness
+        } onChange: {
+            observedUnchangedMutation.withLock { $0 = true }
+        }
+        await coordinator.refreshLocalReadiness()
+        #expect(!observedUnchangedMutation.withLock { $0 })
+
+        // Offline Japanese selection fails with language-specific missing-model guidance before download.
+        let event = SelectionEvent(trigger: .drag, mouseLocation: .zero)
+        env.accessibilitySelection = AccessibilitySelection(text: "日本語の翻訳")
+        await coordinator.handleSelectionEvent(event)
+        await coordinator.triggerBadgeClicked()
+        guard case let .error(_, _, beforeDownloadMessage, _) = coordinator.state else {
+            Issue.record("Expected missing-model error before Japanese download, got \(coordinator.state)")
+            return
+        }
+        #expect(beforeDownloadMessage.contains("Apple 本地翻译尚未下载日语模型，请在设置中下载。"))
+
+        // Download Japanese in Settings -> readiness refreshes to 1 / 17 and notifies observers.
+        let observedDownloadTransition = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = coordinator.localReadiness
+        } onChange: {
+            observedDownloadTransition.withLock { $0 = true }
+        }
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(installedAdditional: ["ja"])
+        await coordinator.refreshLocalReadiness()
+        #expect(observedDownloadTransition.withLock { $0 })
+        #expect(coordinator.localReadiness.installedAdditionalLanguageCount == 1)
+        #expect(coordinator.localReadiness.additionalLanguagesSummary == "已下载 1 / 17")
+        #expect(coordinator.localReadiness.additionalLanguages.first(where: { $0.languageCode == "ja" })?.status == .installed)
+        #expect(coordinator.localReadiness.additionalLanguages.first(where: { $0.languageCode == "ja" })?.status.label == "已下载")
+        #expect(coordinator.localReadiness.additionalLanguages.first(where: { $0.languageCode == "fr" })?.status == .missingModel)
+
+        // Retrying the open card immediately translates offline using the newly installed Japanese model.
+        await coordinator.retryTranslation()
+        guard case let .translated(japaneseResult, _) = coordinator.state else {
+            Issue.record("Expected Japanese retry to succeed after download, got \(coordinator.state)")
+            return
+        }
+        #expect(japaneseResult.engine == .apple)
+        #expect(japaneseResult.detectedSourceLanguage == "ja")
+        #expect(japaneseResult.badgeLabel == "日语 → 中文")
+        #expect(local.recordedRequests.last?.sourceLanguageIdentifier == "ja")
+
+        // Downloading a second language (Arabic, preserving ar-AE) advances the summary to 2 / 17.
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(installedAdditional: ["ja", "ar"])
+        await coordinator.refreshLocalReadiness()
+        #expect(coordinator.localReadiness.installedAdditionalLanguageCount == 2)
+        #expect(coordinator.localReadiness.additionalLanguagesSummary == "已下载 2 / 17")
+        let arabic = try #require(coordinator.localReadiness.additionalLanguages.first(where: { $0.languageCode == "ar" }))
+        #expect(arabic.status == .installed)
+        #expect(arabic.localeIdentifier == "ar-AE")
+        #expect(arabic.localizedChineseName == "阿拉伯语")
+    }
+
+    @Test("Onboarding readiness remains gated strictly on core English-Simplified Chinese models or valid cloud config, never additional offline languages")
+    func coreOnlyOnboardingGateAcrossAdditionalLanguageStates() async throws {
+        let env = FakeDesktopEnvironment()
+        env.storedAPIKey = nil
+        let allowance = CloudTranslationAllowanceStore.testConfirmed()
+        let local = FakeLocalEngine()
+        let coordinator = PoptransCoordinator(
+            environment: env,
+            allowanceStore: allowance,
+            localEngine: local
+        )
+
+        let allAdditionalCodes = Set(FakeLocalEngine.defaultAdditionalLanguageSpecs.map(\.code))
+
+        // 1. Core en <-> zh-Hans installed with 0 of 17 additional languages satisfies onboarding.
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(
+            englishToChinese: .installed,
+            chineseToEnglish: .installed,
+            installedAdditional: []
+        )
+        await coordinator.refreshLocalReadiness()
+        #expect(coordinator.localReadiness.isReady)
+        #expect(coordinator.localReadiness.installedAdditionalLanguageCount == 0)
+        #expect(!coordinator.shouldShowOnboardingOnLaunch())
+
+        // 2. Installing all 17 additional languages does NOT satisfy onboarding if either core direction is missing.
+        local.readiness = FakeLocalEngine.appleSupportedReadiness(
+            englishToChinese: .installed,
+            chineseToEnglish: .missingModel,
+            installedAdditional: allAdditionalCodes
+        )
+        await coordinator.refreshLocalReadiness()
+        #expect(!coordinator.localReadiness.isReady)
+        #expect(coordinator.localReadiness.installedAdditionalLanguageCount == 17)
+        #expect(coordinator.shouldShowOnboardingOnLaunch())
+
+        // 3. Valid Google API key + positive confirmed allowance satisfies onboarding even when core local models are missing.
+        try coordinator.saveAPIKey("valid-cloud-key")
+        #expect(!coordinator.shouldShowOnboardingOnLaunch())
+
+        // 4. Setting Google allowance to 0 while core local models are missing re-triggers onboarding, even with all 17 additional languages installed.
+        try allowance.setLimit(0)
+        #expect(coordinator.shouldShowOnboardingOnLaunch())
+
+        // 5. macOS 14 (UnavailableLocalEngine) stays unsupported with empty additional languages and gates onboarding on cloud config + permissions.
+        let macOS14Coordinator = PoptransCoordinator(
+            environment: env,
+            allowanceStore: .testConfirmed(),
+            localEngine: UnavailableLocalEngine()
+        )
+        env.storedAPIKey = nil
+        await macOS14Coordinator.refreshLocalReadiness()
+        #expect(macOS14Coordinator.localReadiness.isUnsupportedOS)
+        #expect(macOS14Coordinator.localReadiness.additionalLanguages.isEmpty)
+        #expect(macOS14Coordinator.shouldShowOnboardingOnLaunch())
+
+        try macOS14Coordinator.saveAPIKey("macos14-cloud-key")
+        #expect(!macOS14Coordinator.shouldShowOnboardingOnLaunch())
     }
 
 }
