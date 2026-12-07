@@ -15,6 +15,7 @@ public protocol DesktopEnvironment: AnyObject {
     func pasteboardChangeCount() -> Int
     func snapshotPasteboard() -> PasteboardSnapshot
     func simulateCopyKeystroke()
+    func pasteboardTypes() -> Set<String>
     func readPasteboardPlainText() -> String?
     func restorePasteboard(_ snapshot: PasteboardSnapshot, transientAndConcealed: Bool)
     func writePlainTextToPasteboard(_ text: String)
@@ -37,4 +38,8 @@ public protocol DesktopEnvironment: AnyObject {
     func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject
     func cancelTimer(_ token: AnyObject)
     func sleep(milliseconds: UInt64) async
+}
+
+public extension DesktopEnvironment {
+    func pasteboardTypes() -> Set<String> { [] }
 }

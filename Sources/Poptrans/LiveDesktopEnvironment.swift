@@ -111,6 +111,24 @@ final class LiveDesktopEnvironment: DesktopEnvironment {
         keyUp.post(tap: .cghidEventTap)
     }
 
+    func pasteboardTypes() -> Set<String> {
+        let pasteboard = NSPasteboard.general
+        var types = Set<String>()
+        if let topLevelTypes = pasteboard.types {
+            for type in topLevelTypes {
+                types.insert(type.rawValue)
+            }
+        }
+        if let items = pasteboard.pasteboardItems {
+            for item in items {
+                for type in item.types {
+                    types.insert(type.rawValue)
+                }
+            }
+        }
+        return types
+    }
+
     func readPasteboardPlainText() -> String? {
         NSPasteboard.general.string(forType: .string)
     }

@@ -5,15 +5,25 @@ import SwiftUI
 @preconcurrency import Translation
 
 @available(macOS 15, *)
-struct AppleLanguagePair {
+struct AppleLanguagePair: Equatable {
     let source: Locale.Language
     let target: Locale.Language
+    let sourceLanguageCode: String
 
     init(direction: TranslationDirection) {
         let english = Locale.Language(identifier: "en")
         let chinese = Locale.Language(identifier: "zh-Hans")
         source = direction == .en ? chinese : english
         target = direction == .en ? english : chinese
+        sourceLanguageCode = direction == .en ? "zh-Hans" : "en"
+    }
+
+    init(sourceLanguageIdentifier: String, direction: TranslationDirection) {
+        let normalizedSource = TranslationDirection.normalizeLanguageCode(sourceLanguageIdentifier)
+            ?? sourceLanguageIdentifier
+        source = Locale.Language(identifier: normalizedSource)
+        target = Locale.Language(identifier: direction == .en ? "en" : "zh-Hans")
+        sourceLanguageCode = LocalTranslationReadiness.baseLanguageCode(for: normalizedSource) ?? normalizedSource
     }
 
     var configuration: TranslationSession.Configuration {
@@ -21,7 +31,17 @@ struct AppleLanguagePair {
     }
 
     func readiness() async -> LocalLanguageStatus {
-        switch await LanguageAvailability().status(from: source, to: target) {
+        // Defense-in-depth same-language guard: never query or submit zh-* -> zh-Hans.
+        if target.languageCode?.identifier.lowercased() == "zh",
+           source.languageCode?.identifier.lowercased() == "zh"
+        {
+            return .unsupported
+        }
+        return Self.mapStatus(await LanguageAvailability().status(from: source, to: target))
+    }
+
+    static func mapStatus(_ status: LanguageAvailability.Status) -> LocalLanguageStatus {
+        switch status {
         case .installed: .installed
         case .supported: .missingModel
         case .unsupported: .unsupported
@@ -36,6 +56,7 @@ struct AppleLanguagePair {
 final class AppleTranslationEngine: LocalTranslationEngine {
     struct ViewRequest: Equatable {
         let id: UUID
+        let sourceLanguageIdentifier: String
         let direction: TranslationDirection
     }
 
@@ -46,14 +67,52 @@ final class AppleTranslationEngine: LocalTranslationEngine {
     @ObservationIgnored private var startupTimeout: Task<Void, Never>?
 
     func checkReadiness() async -> LocalTranslationReadiness {
-        let englishToChinese = await AppleLanguagePair(direction: .zhCN).readiness()
-        let chineseToEnglish = await AppleLanguagePair(direction: .en).readiness()
-        return LocalTranslationReadiness(englishToChinese: englishToChinese, chineseToEnglish: chineseToEnglish)
+        let availability = LanguageAvailability()
+        let english = Locale.Language(identifier: "en")
+        let chinese = Locale.Language(identifier: "zh-Hans")
+
+        let englishToChinese = AppleLanguagePair.mapStatus(await availability.status(from: english, to: chinese))
+        let chineseToEnglish = AppleLanguagePair.mapStatus(await availability.status(from: chinese, to: english))
+
+        let supportedLanguages = await availability.supportedLanguages
+        var additionalLanguages: [LocalLanguageAvailability] = []
+        additionalLanguages.reserveCapacity(supportedLanguages.count)
+
+        for language in supportedLanguages {
+            guard !Task.isCancelled else { break }
+            guard let baseCode = language.languageCode?.identifier.lowercased(),
+                  baseCode != "en",
+                  baseCode != "zh"
+            else {
+                continue
+            }
+            let status = AppleLanguagePair.mapStatus(await availability.status(from: language, to: chinese))
+            guard status != .unsupported else { continue }
+            additionalLanguages.append(
+                LocalLanguageAvailability(
+                    languageCode: baseCode,
+                    localeIdentifier: language.minimalIdentifier,
+                    status: status
+                )
+            )
+        }
+
+        return LocalTranslationReadiness(
+            englishToChinese: englishToChinese,
+            chineseToEnglish: chineseToEnglish,
+            additionalLanguages: additionalLanguages
+        )
     }
 
-    func translate(text: String, direction: TranslationDirection) async throws -> String {
-        let pair = AppleLanguagePair(direction: direction)
-        if let error = await pair.readiness().error { throw error }
+    func translate(
+        text: String,
+        sourceLanguageIdentifier: String,
+        direction: TranslationDirection
+    ) async throws -> String {
+        let pair = AppleLanguagePair(sourceLanguageIdentifier: sourceLanguageIdentifier, direction: direction)
+        if let error = await pair.readiness().error(forSourceLanguageCode: pair.sourceLanguageCode) {
+            throw error
+        }
         try Task.checkCancellation()
 
         if #available(macOS 26, *) {
@@ -68,7 +127,9 @@ final class AppleTranslationEngine: LocalTranslationEngine {
                 }
             } catch {
                 try Task.checkCancellation()
-                if let error = await pair.readiness().error { throw error }
+                if let error = await pair.readiness().error(forSourceLanguageCode: pair.sourceLanguageCode) {
+                    throw error
+                }
                 throw PoptransCore.TranslationError.localFailure
             }
         }
@@ -78,7 +139,11 @@ final class AppleTranslationEngine: LocalTranslationEngine {
         if let request = viewRequest {
             finish(id: request.id, result: .failure(CancellationError()))
         }
-        let request = ViewRequest(id: UUID(), direction: direction)
+        let request = ViewRequest(
+            id: UUID(),
+            sourceLanguageIdentifier: sourceLanguageIdentifier,
+            direction: direction
+        )
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard !Task.isCancelled else {
@@ -108,15 +173,35 @@ final class AppleTranslationEngine: LocalTranslationEngine {
         startupTimeout?.cancel()
         startupTimeout = nil
         do {
-            let readiness = await AppleLanguagePair(direction: request.direction).readiness()
+            let pair = AppleLanguagePair(
+                sourceLanguageIdentifier: request.sourceLanguageIdentifier,
+                direction: request.direction
+            )
+            let readiness = await pair.readiness()
             try Task.checkCancellation()
             guard viewRequest == request else { return }
-            if let error = readiness.error { throw error }
+            if let error = readiness.error(forSourceLanguageCode: pair.sourceLanguageCode) { throw error }
             let response = try await session.translate(text)
             try Task.checkCancellation()
             finish(id: request.id, result: .success(response.targetText))
         } catch {
-            finish(id: request.id, result: .failure(error))
+            if Task.isCancelled || error is CancellationError {
+                finish(id: request.id, result: .failure(CancellationError()))
+                return
+            }
+            if error is PoptransCore.TranslationError {
+                finish(id: request.id, result: .failure(error))
+                return
+            }
+            let pair = AppleLanguagePair(
+                sourceLanguageIdentifier: request.sourceLanguageIdentifier,
+                direction: request.direction
+            )
+            if let readinessError = await pair.readiness().error(forSourceLanguageCode: pair.sourceLanguageCode) {
+                finish(id: request.id, result: .failure(readinessError))
+                return
+            }
+            finish(id: request.id, result: .failure(PoptransCore.TranslationError.localFailure))
         }
     }
 
@@ -145,7 +230,12 @@ struct AppleTranslationTaskHost: View {
         if let request = engine.viewRequest {
             Color.clear
                 .frame(width: 0, height: 0)
-                .translationTask(AppleLanguagePair(direction: request.direction).configuration) { session in
+                .translationTask(
+                    AppleLanguagePair(
+                        sourceLanguageIdentifier: request.sourceLanguageIdentifier,
+                        direction: request.direction
+                    ).configuration
+                ) { session in
                     await engine.run(request: request, session: session)
                 }
                 .onDisappear { engine.viewRemoved(request: request) }

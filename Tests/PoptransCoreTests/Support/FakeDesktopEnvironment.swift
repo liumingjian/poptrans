@@ -102,6 +102,14 @@ public final class FakeDesktopEnvironment: DesktopEnvironment {
         onSimulateCopy?(self)
     }
 
+    public func pasteboardTypes() -> Set<String> {
+        var types = Set<String>()
+        for item in currentPasteboardSnapshot.items {
+            types.formUnion(item.dataByType.keys)
+        }
+        return types
+    }
+
     public func readPasteboardPlainText() -> String? {
         readPasteboardPlainTextCallCount += 1
         return currentPasteboardPlainText

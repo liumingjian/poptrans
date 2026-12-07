@@ -8,12 +8,11 @@ import SwiftUI
 /// and bottom-right translation-only `复制` / `已复制` chip.
 struct TranslationCardView: View {
     private static let horizontalPadding: CGFloat = 14
-    private static let contentWidth: CGFloat = ThemeTokens.cardWidth - horizontalPadding * 2
     private static let sourceFontSize: CGFloat = 12.5
     private static let sourceLineSpacing: CGFloat = 3.5
     private static let sourceCollapsedLineLimit = 3
     private static let sourceBandChromeHeight: CGFloat = 58 // 20pt V pad + ~18pt micro-tag + ~20pt toggle
-    private static let sourceExpandedScrollMaxHeight: CGFloat = ThemeTokens.cardSourceMaxHeight - sourceBandChromeHeight
+    private static let compactSourceBandChromeHeight: CGFloat = 28 // 12pt V pad + ~14pt inline header/toggle + 2pt spacing
 
     private static let translatedFontSize: CGFloat = 15
     private static let translatedLineSpacing: CGFloat = 6
@@ -22,11 +21,40 @@ struct TranslationCardView: View {
     let state: PresentationState
     let side: PlacementSide
     let arrowOffsetX: CGFloat
+    let cardWidth: CGFloat
+    let manualHeight: CGFloat?
+    let expandedSourceMaxHeight: CGFloat
     let isSourceExpanded: Bool
     let onToggleSourceExpanded: () -> Void
     let onRetry: () -> Void
     let onOpenSettings: () -> Void
     let onCopy: () -> Void
+
+    init(
+        state: PresentationState,
+        side: PlacementSide,
+        arrowOffsetX: CGFloat,
+        cardWidth: CGFloat = ThemeTokens.cardWidth,
+        manualHeight: CGFloat? = nil,
+        expandedSourceMaxHeight: CGFloat = ThemeTokens.cardSourceMaxHeight,
+        isSourceExpanded: Bool,
+        onToggleSourceExpanded: @escaping () -> Void,
+        onRetry: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void,
+        onCopy: @escaping () -> Void
+    ) {
+        self.state = state
+        self.side = side
+        self.arrowOffsetX = arrowOffsetX
+        self.cardWidth = cardWidth
+        self.manualHeight = manualHeight
+        self.expandedSourceMaxHeight = expandedSourceMaxHeight
+        self.isSourceExpanded = isSourceExpanded
+        self.onToggleSourceExpanded = onToggleSourceExpanded
+        self.onRetry = onRetry
+        self.onOpenSettings = onOpenSettings
+        self.onCopy = onCopy
+    }
 
     @ViewState private var isExpandHovered = false
     @ViewState private var isCopyHovered = false
@@ -34,10 +62,39 @@ struct TranslationCardView: View {
     @ViewState private var didCopyRecently = false
     @ViewState private var copyResetTask: Task<Void, Never>?
 
+    private var contentWidth: CGFloat {
+        max(1, cardWidth - Self.horizontalPadding * 2)
+    }
+
+    private var isCompactHeight: Bool {
+        guard let manualHeight else { return false }
+        return manualHeight < 152
+    }
+
+    private var effectiveSourceBandMaxHeight: CGFloat {
+        guard let manualHeight else {
+            return expandedSourceMaxHeight
+        }
+        let minimumTranslationHeight: CGFloat = if manualHeight < 136 {
+            72
+        } else if manualHeight < 152 {
+            84
+        } else {
+            96
+        }
+        let availableForSource = max(44, manualHeight - 1 - minimumTranslationHeight)
+        return min(expandedSourceMaxHeight, availableForSource)
+    }
+
+    private func sourceExpandedScrollMaxHeight(inlineToggle: Bool) -> CGFloat {
+        let chrome = inlineToggle ? Self.compactSourceBandChromeHeight : Self.sourceBandChromeHeight
+        return max(18, effectiveSourceBandMaxHeight - chrome)
+    }
+
     var body: some View {
         let sourceMetrics = Self.measureText(
             sourceText,
-            width: Self.contentWidth,
+            width: contentWidth,
             fontSize: Self.sourceFontSize,
             lineSpacing: Self.sourceLineSpacing
         )
@@ -55,7 +112,7 @@ struct TranslationCardView: View {
                     .zIndex(2)
             }
         }
-        .frame(width: ThemeTokens.cardWidth)
+        .frame(width: cardWidth)
         .shadow(color: ThemeTokens.cardShadowPrimary, radius: 21, x: 0, y: 16)
         .shadow(color: ThemeTokens.cardShadowSecondary, radius: 5, x: 0, y: 3)
         .onChange(of: sourceText) { _, _ in
@@ -73,7 +130,8 @@ struct TranslationCardView: View {
     }
 
     private func pointerRow(fillColor: Color) -> some View {
-        let leadingPad = max(0, arrowOffsetX - ThemeTokens.arrowWidth / 2)
+        let maxLeadingPad = max(0, cardWidth - ThemeTokens.arrowWidth)
+        let leadingPad = min(max(0, arrowOffsetX - ThemeTokens.arrowWidth / 2), maxLeadingPad)
         return HStack(spacing: 0) {
             Spacer().frame(width: leadingPad)
             PointerArrowView(
@@ -83,13 +141,15 @@ struct TranslationCardView: View {
             )
             Spacer(minLength: 0)
         }
-        .frame(width: ThemeTokens.cardWidth)
+        .frame(width: cardWidth)
     }
 
     private func cardBody(sourceMetrics: TextMetrics) -> some View {
         let estimatedSourceHeight = Self.estimatedSourceBandHeight(
             metrics: sourceMetrics,
-            isExpanded: isSourceExpanded
+            isExpanded: isSourceExpanded,
+            maxBandHeight: effectiveSourceBandMaxHeight,
+            expandedScrollMaxHeight: sourceExpandedScrollMaxHeight(inlineToggle: isCompactHeight)
         )
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -99,8 +159,8 @@ struct TranslationCardView: View {
                 .frame(height: 1)
             translationBand(estimatedSourceHeight: estimatedSourceHeight)
         }
-        .frame(width: ThemeTokens.cardWidth)
-        .frame(maxHeight: ThemeTokens.cardMaxHeight)
+        .frame(width: cardWidth)
+        .modifier(CardBodyHeightModifier(manualHeight: manualHeight, defaultMaxHeight: ThemeTokens.cardMaxHeight))
         .background(ThemeTokens.cardSurface)
         .clipShape(RoundedRectangle(cornerRadius: ThemeTokens.cardCornerRadius, style: .continuous))
         .overlay(
@@ -111,15 +171,35 @@ struct TranslationCardView: View {
 
     private func sourceBand(metrics: TextMetrics) -> some View {
         let canExpand = metrics.lineCount > Self.sourceCollapsedLineLimit
+        let collapsedChrome: CGFloat = canExpand ? Self.sourceBandChromeHeight : 38
+        let collapsedNeedsClamp = manualHeight != nil
+            && (ceil(metrics.collapsedHeight) + collapsedChrome > effectiveSourceBandMaxHeight)
+        let useInlineToggle = isCompactHeight || collapsedNeedsClamp
+        let scrollMaxHeight = sourceExpandedScrollMaxHeight(inlineToggle: useInlineToggle)
+        let collapsedLineLimit: Int = if isCompactHeight || (collapsedNeedsClamp && effectiveSourceBandMaxHeight < 64) {
+            1
+        } else if collapsedNeedsClamp {
+            2
+        } else {
+            Self.sourceCollapsedLineLimit
+        }
 
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(sourceTagTitle)
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.4)
-                .foregroundStyle(ThemeTokens.mutedLabel)
+        return VStack(alignment: .leading, spacing: useInlineToggle ? 2 : 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(sourceTagTitle)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(ThemeTokens.mutedLabel)
+                    .lineLimit(1)
+
+                if useInlineToggle && canExpand {
+                    Spacer(minLength: 4)
+                    sourceExpandToggleButton(topPadding: 0)
+                }
+            }
 
             if isSourceExpanded && canExpand {
-                let expandedHeight = min(ceil(metrics.fullHeight) + 2, Self.sourceExpandedScrollMaxHeight)
+                let expandedHeight = min(ceil(metrics.fullHeight) + 2, scrollMaxHeight)
                 ScrollView(.vertical) {
                     Text(sourceText)
                         .font(.system(size: Self.sourceFontSize, weight: .regular))
@@ -135,35 +215,40 @@ struct TranslationCardView: View {
                     .font(.system(size: Self.sourceFontSize, weight: .regular))
                     .lineSpacing(Self.sourceLineSpacing)
                     .foregroundStyle(ThemeTokens.sourceText)
-                    .lineLimit(Self.sourceCollapsedLineLimit)
+                    .lineLimit(collapsedLineLimit)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: !(isCompactHeight || collapsedNeedsClamp))
                     .textSelection(.enabled)
             }
 
-            if canExpand {
-                Button(action: toggleSourceExpansion) {
-                    Text(isSourceExpanded ? "收起" : "展开原文")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(isExpandHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
-                        .underline(isExpandHovered)
-                        .padding(.top, 2)
-                }
-                .buttonStyle(.plain)
-                .onHover { isExpandHovered = $0 }
+            if !useInlineToggle && canExpand {
+                sourceExpandToggleButton(topPadding: 2)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, useInlineToggle ? 6 : 10)
         .padding(.horizontal, Self.horizontalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(maxHeight: ThemeTokens.cardSourceMaxHeight, alignment: .topLeading)
+        .frame(maxHeight: effectiveSourceBandMaxHeight, alignment: .topLeading)
+        .clipped()
         .background(ThemeTokens.sourceBand)
+    }
+
+    private func sourceExpandToggleButton(topPadding: CGFloat) -> some View {
+        Button(action: toggleSourceExpansion) {
+            Text(isSourceExpanded ? "收起" : "展开原文")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isExpandHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
+                .underline(isExpandHovered)
+                .padding(.top, topPadding)
+        }
+        .buttonStyle(.plain)
+        .onHover { isExpandHovered = $0 }
     }
 
     @ViewBuilder
     private func translationBand(estimatedSourceHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 6 : 10) {
             switch state {
             case let .loading(_, direction, _):
                 loadingContent(direction: direction)
@@ -175,10 +260,14 @@ struct TranslationCardView: View {
                 EmptyView()
             }
         }
-        .padding(.top, 13)
+        .padding(.top, isCompactHeight ? 6 : 13)
         .padding(.horizontal, Self.horizontalPadding)
-        .padding(.bottom, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, isCompactHeight ? 6 : 12)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: manualHeight == nil ? nil : .infinity,
+            alignment: .topLeading
+        )
         .background(ThemeTokens.cardSurface)
     }
 
@@ -205,99 +294,131 @@ struct TranslationCardView: View {
         result: TranslationResult,
         estimatedSourceHeight: CGFloat
     ) -> some View {
-        let translatedMetrics = Self.measureText(
-            result.translatedText,
-            width: Self.contentWidth,
-            fontSize: Self.translatedFontSize,
-            lineSpacing: Self.translatedLineSpacing
-        )
-        let noticeHeight = result.allowanceFallbackNotice == nil ? CGFloat.zero : 48
-        let availableScrollHeight = max(
-            72,
-            ThemeTokens.cardMaxHeight - estimatedSourceHeight - 1 - Self.translationBandChromeHeight - noticeHeight
-        )
-        let naturalHeight = max(24, ceil(translatedMetrics.fullHeight) + 2)
-        let idealHeight = min(naturalHeight, availableScrollHeight)
-        let minHeight = min(idealHeight, 44)
-
-        return VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.vertical) {
-                Text(result.translatedText)
-                    .font(.system(size: Self.translatedFontSize, weight: .regular))
-                    .lineSpacing(Self.translatedLineSpacing)
-                    .foregroundStyle(ThemeTokens.primaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: availableScrollHeight)
-
-            if let notice = result.allowanceFallbackNotice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundStyle(ThemeTokens.mutedLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Text(result.engineLabel)
-                    .font(.caption)
-                    .foregroundStyle(ThemeTokens.mutedLabel)
-                Spacer()
-                Button(action: handleCopyTap) {
-                    HStack(spacing: 5) {
-                        Image(systemName: didCopyRecently ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Text(didCopyRecently ? "已复制" : "复制")
-                            .font(.system(size: 11.5, weight: .medium))
+        VStack(alignment: .leading, spacing: isCompactHeight ? 6 : 10) {
+            if manualHeight != nil {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: isCompactHeight ? 6 : 8) {
+                        translatedBodyText(result.translatedText)
+                        if let notice = result.allowanceFallbackNotice {
+                            allowanceFallbackNoticeText(notice)
+                        }
                     }
-                    .foregroundStyle(didCopyRecently ? ThemeTokens.copiedGreen : ThemeTokens.primaryText)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 10)
-                    .background(
-                        Capsule()
-                            .fill(isCopyHovered ? ThemeTokens.copyChipHover : ThemeTokens.copyChip)
-                    )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(ThemeTokens.divider, lineWidth: 1)
-                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .help("复制译文")
-                .onHover { isCopyHovered = $0 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                let translatedMetrics = Self.measureText(
+                    result.translatedText,
+                    width: contentWidth,
+                    fontSize: Self.translatedFontSize,
+                    lineSpacing: Self.translatedLineSpacing
+                )
+                let noticeHeight = result.allowanceFallbackNotice == nil ? CGFloat.zero : 48
+                let availableScrollHeight = max(
+                    72,
+                    ThemeTokens.cardMaxHeight - estimatedSourceHeight - 1 - Self.translationBandChromeHeight - noticeHeight
+                )
+                let naturalHeight = max(24, ceil(translatedMetrics.fullHeight) + 2)
+                let idealHeight = min(naturalHeight, availableScrollHeight)
+                let minHeight = min(idealHeight, 44)
+
+                ScrollView(.vertical) {
+                    translatedBodyText(result.translatedText)
+                }
+                .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: availableScrollHeight)
+
+                if let notice = result.allowanceFallbackNotice {
+                    allowanceFallbackNoticeText(notice)
+                }
             }
+
+            translatedFooter(result: result)
         }
+        .frame(maxWidth: .infinity, maxHeight: manualHeight == nil ? nil : .infinity, alignment: .topLeading)
+    }
+
+    private func translatedBodyText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: Self.translatedFontSize, weight: .regular))
+            .lineSpacing(Self.translatedLineSpacing)
+            .foregroundStyle(ThemeTokens.primaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
+
+    private func allowanceFallbackNoticeText(_ notice: String) -> some View {
+        Text(notice)
+            .font(.caption)
+            .foregroundStyle(ThemeTokens.mutedLabel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func translatedFooter(result: TranslationResult) -> some View {
+        HStack {
+            Text(result.engineLabel)
+                .font(.caption)
+                .foregroundStyle(ThemeTokens.mutedLabel)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button(action: handleCopyTap) {
+                HStack(spacing: 5) {
+                    Image(systemName: didCopyRecently ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(didCopyRecently ? "已复制" : "复制")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(didCopyRecently ? ThemeTokens.copiedGreen : ThemeTokens.primaryText)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .background(
+                    Capsule()
+                        .fill(isCopyHovered ? ThemeTokens.copyChipHover : ThemeTokens.copyChip)
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(ThemeTokens.divider, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .help("复制译文")
+            .onHover { isCopyHovered = $0 }
+        }
+        .layoutPriority(1)
     }
 
     private func errorContent(message: String) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(message)
-                .font(.system(size: 12.5, weight: .regular))
-                .foregroundStyle(ThemeTokens.primaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if manualHeight != nil {
+                VStack(alignment: .leading, spacing: isCompactHeight ? 4 : 6) {
+                    ScrollView(.vertical) {
+                        errorMessageText(message)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            VStack(spacing: 8) {
-                Button(action: onRetry) {
-                    Text("重试")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.vertical, 5)
-                        .padding(.horizontal, 11)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
-                        )
+                    HStack(spacing: 10) {
+                        Spacer(minLength: 0)
+                        settingsErrorButton
+                        retryErrorButton
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 }
-                .buttonStyle(.plain)
-                .onHover { isRetryHovered = $0 }
-                Button("设置…", action: onOpenSettings)
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    errorMessageText(message)
+
+                    VStack(spacing: 8) {
+                        retryErrorButton
+                        settingsErrorButton
+                    }
+                    .fixedSize()
+                }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, isCompactHeight ? 5 : 8)
         .padding(.horizontal, 10)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -307,6 +428,36 @@ struct TranslationCardView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(ThemeTokens.errorBorder, lineWidth: 1)
         )
+    }
+
+    private func errorMessageText(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 12.5, weight: .regular))
+            .foregroundStyle(ThemeTokens.primaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var retryErrorButton: some View {
+        Button(action: onRetry) {
+            Text("重试")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.vertical, isCompactHeight ? 3 : 5)
+                .padding(.horizontal, 11)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
+                )
+        }
+        .buttonStyle(.plain)
+        .onHover { isRetryHovered = $0 }
+    }
+
+    private var settingsErrorButton: some View {
+        Button("设置…", action: onOpenSettings)
+            .buttonStyle(.borderless)
+            .font(.caption)
     }
 
     // MARK: - Actions
@@ -342,7 +493,7 @@ struct TranslationCardView: View {
     private var directionLabel: String {
         switch state {
         case let .loading(_, direction, _): direction.badgeLabel
-        case let .translated(result, _): result.direction.badgeLabel
+        case let .translated(result, _): result.badgeLabel
         case let .error(_, direction, _, _): direction.badgeLabel
         case .badgeVisible, .idle: ""
         }
@@ -407,17 +558,35 @@ struct TranslationCardView: View {
         )
     }
 
-    private static func estimatedSourceBandHeight(metrics: TextMetrics, isExpanded: Bool) -> CGFloat {
+    private static func estimatedSourceBandHeight(
+        metrics: TextMetrics,
+        isExpanded: Bool,
+        maxBandHeight: CGFloat,
+        expandedScrollMaxHeight: CGFloat
+    ) -> CGFloat {
         let canExpand = metrics.lineCount > Self.sourceCollapsedLineLimit
         let baseChrome: CGFloat = 38 // 20pt vertical pad + ~18pt micro-tag + spacing
         let toggleChrome: CGFloat = canExpand ? 20 : 0
         let textHeight: CGFloat
         if isExpanded && canExpand {
-            textHeight = min(ceil(metrics.fullHeight) + 2, Self.sourceExpandedScrollMaxHeight)
+            textHeight = min(ceil(metrics.fullHeight) + 2, expandedScrollMaxHeight)
         } else {
             textHeight = ceil(metrics.collapsedHeight) + 2
         }
-        return min(ThemeTokens.cardSourceMaxHeight, baseChrome + toggleChrome + textHeight)
+        return min(maxBandHeight, baseChrome + toggleChrome + textHeight)
+    }
+}
+
+private struct CardBodyHeightModifier: ViewModifier {
+    let manualHeight: CGFloat?
+    let defaultMaxHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        if let manualHeight {
+            content.frame(height: manualHeight, alignment: .topLeading)
+        } else {
+            content.frame(maxHeight: defaultMaxHeight)
+        }
     }
 }
 
