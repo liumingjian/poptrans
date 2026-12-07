@@ -40,6 +40,7 @@ public final class FakeDesktopEnvironment: DesktopEnvironment {
     public var storedExcludedBundleIDs: Set<String>?
     public var launchAtLoginEnabled: Bool = false
     public var launchAtLoginSetError: Error?
+    public var currentDoubleClickInterval: TimeInterval = 0.5
 
     // MARK: - Observable Boundary Effects
 
@@ -167,6 +168,10 @@ public final class FakeDesktopEnvironment: DesktopEnvironment {
     public func setLaunchAtLoginEnabled(_ enabled: Bool) throws {
         if let launchAtLoginSetError { throw launchAtLoginSetError }
         launchAtLoginEnabled = enabled
+    }
+
+    public func doubleClickInterval() -> TimeInterval {
+        currentDoubleClickInterval
     }
 
     public func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject {

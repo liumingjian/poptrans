@@ -275,6 +275,10 @@ final class LiveDesktopEnvironment: DesktopEnvironment {
 
     // MARK: - Timers & Sleep
 
+    func doubleClickInterval() -> TimeInterval {
+        NSEvent.doubleClickInterval
+    }
+
     func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject {
         Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
             MainActor.assumeIsolated {

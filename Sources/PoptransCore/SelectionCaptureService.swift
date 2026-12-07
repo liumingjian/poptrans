@@ -11,6 +11,17 @@ public struct SelectionCaptureService {
     public static let defaultCopyPollAttempts: Int = 8
     public static let defaultCopyPollIntervalMs: UInt64 = 15
 
+    /// Upper bound for deferring `clickCount == 2` capture so a third click can land without
+    /// synthetic `⌘C` injection or an early Trigger Badge interrupting native triple-click selection.
+    public static let maxDoubleClickCoalesceDelay: TimeInterval = 0.35
+
+    /// Computes how long to wait after a double-click mouse-up before starting Selection Capture.
+    /// Honors shorter macOS double-click intervals while capping relaxed intervals (e.g. 1.4s) at 350ms.
+    public static func doubleClickCoalesceDelay(systemInterval: TimeInterval) -> TimeInterval {
+        guard systemInterval.isFinite, systemInterval > 0 else { return 0 }
+        return min(systemInterval, maxDoubleClickCoalesceDelay)
+    }
+
     /// Native AppKit file-manager apps whose items respond to `⌘C` by copying file references
     /// (putting the filename into plain text and flashing the Edit menu) while their real text
     /// controls (search field, Get Info, inline rename) already expose `AXSelectedText`.
