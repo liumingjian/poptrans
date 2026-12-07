@@ -35,6 +35,7 @@ public protocol DesktopEnvironment: AnyObject {
     func setLaunchAtLoginEnabled(_ enabled: Bool) throws
 
     // Deterministic Timers (#3 copy poll, #4 3.5s dismissal)
+    func doubleClickInterval() -> TimeInterval
     func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject
     func cancelTimer(_ token: AnyObject)
     func sleep(milliseconds: UInt64) async
@@ -42,4 +43,5 @@ public protocol DesktopEnvironment: AnyObject {
 
 public extension DesktopEnvironment {
     func pasteboardTypes() -> Set<String> { [] }
+    func doubleClickInterval() -> TimeInterval { 0.5 }
 }

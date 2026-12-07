@@ -497,6 +497,7 @@ private final class UserDefaultsBackedEnvironment: DesktopEnvironment {
 
     func isLaunchAtLoginEnabled() -> Bool { base.isLaunchAtLoginEnabled() }
     func setLaunchAtLoginEnabled(_ enabled: Bool) throws { try base.setLaunchAtLoginEnabled(enabled) }
+    func doubleClickInterval() -> TimeInterval { base.doubleClickInterval() }
     func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject {
         base.scheduleTimer(after: seconds, action: action)
     }

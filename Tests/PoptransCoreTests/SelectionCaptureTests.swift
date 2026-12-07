@@ -974,6 +974,153 @@ struct SelectionCaptureTests {
             .point(clickPoint)
         ))
     }
+
+    // MARK: - Slice 8: Double-Click Coalescing to Preserve Native Triple-Click Selection
+
+    @MainActor
+    @Test("Triple-click cancels deferred double-click before Cmd+C or AX runs, then captures the full line immediately")
+    func tripleClickCancelsPendingDoubleClickWithoutInjectingCopy() async {
+        let env = FakeDesktopEnvironment()
+        env.frontmostApp = AppIdentity(bundleIdentifier: "com.google.Chrome", localizedName: "Google Chrome")
+        env.accessibilitySelection = nil
+        env.currentPasteboardChangeCount = 1
+        env.onSimulateCopy = { fake in
+            fake.currentPasteboardChangeCount += 1
+            fake.currentPasteboardPlainText = "Entire selected line from triple click"
+            fake.currentPasteboardSnapshot = PasteboardSnapshot(items: [
+                PasteboardItemSnapshot(dataByType: [
+                    "public.utf8-plain-text": Data("Entire selected line from triple click".utf8),
+                ]),
+            ])
+        }
+
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
+        let clickPoint = CGPoint(x: 360, y: 480)
+
+        // Click 2 up arrives -> must defer capture so Click 3 is never disrupted by synthetic Cmd+C
+        coordinator.enqueueSelectionEvent(
+            SelectionEvent(trigger: .doubleClick, mouseLocation: clickPoint)
+        )
+        await Task.yield()
+        await Task.yield()
+
+        #expect(coordinator.state == .idle)
+        #expect(env.readAccessibilitySelectionCallCount == 0)
+        #expect(env.simulateCopyCallCount == 0)
+        #expect(env.activeTimers.count == 1)
+
+        // Click 3 down arrives as outsideClick -> cancels the pending double-click timer
+        coordinator.handleDismissal(.outsideClick)
+        #expect(env.activeTimers.isEmpty)
+        #expect(env.simulateCopyCallCount == 0)
+
+        // Click 3 up arrives as tripleClick -> captures immediately with zero coalesce timer
+        coordinator.enqueueSelectionEvent(
+            SelectionEvent(trigger: .tripleClick, mouseLocation: clickPoint)
+        )
+        await Task.yield()
+        await Task.yield()
+
+        #expect(env.simulateCopyCallCount == 1)
+        #expect(coordinator.state == .badgeVisible(
+            SelectionSnapshot(text: "Entire selected line from triple click", sourceApp: env.frontmostApp),
+            .point(clickPoint)
+        ))
+    }
+
+    @MainActor
+    @Test("Standalone double-click captures once coalesce timer fires; interruptions cancel it; drag stays immediate")
+    func standaloneDoubleClickCapturesAfterCoalesceAndInterruptionsCancelIt() async {
+        let env = FakeDesktopEnvironment()
+        env.accessibilitySelection = AccessibilitySelection(text: "Word")
+        let coordinator = PoptransCoordinator(environment: env, allowanceStore: .testConfirmed())
+        let point = CGPoint(x: 240, y: 360)
+
+        // Standalone double-click waits for coalesce timer, then captures
+        coordinator.enqueueSelectionEvent(SelectionEvent(trigger: .doubleClick, mouseLocation: point))
+        await Task.yield()
+        #expect(coordinator.state == .idle)
+        #expect(env.readAccessibilitySelectionCallCount == 0)
+        #expect(env.activeTimers.count == 1)
+        #expect(env.activeTimers[0].delay == SelectionCaptureService.maxDoubleClickCoalesceDelay)
+
+        env.fireAllActiveTimers()
+        await Task.yield()
+        await Task.yield()
+
+        #expect(coordinator.state == .badgeVisible(
+            SelectionSnapshot(text: "Word", sourceApp: env.frontmostApp),
+            .point(point)
+        ))
+
+        // Interruptions before coalesce timer fires cancel double-click capture completely
+        let interruptions: [DismissalEvent] = [.outsideClick, .keyPress, .escapeKey, .scroll, .appSwitch]
+        for event in interruptions {
+            coordinator.dismiss()
+            let beforeReads = env.readAccessibilitySelectionCallCount
+            coordinator.enqueueSelectionEvent(SelectionEvent(trigger: .doubleClick, mouseLocation: point))
+            #expect(env.activeTimers.count == 1)
+
+            coordinator.handleDismissal(event)
+            #expect(env.activeTimers.isEmpty, "Expected \(event) to cancel pending double-click timer")
+
+            env.fireAllActiveTimers()
+            await Task.yield()
+            await Task.yield()
+            #expect(coordinator.state == .idle)
+            #expect(env.readAccessibilitySelectionCallCount == beforeReads)
+        }
+
+        // Drag selection bypasses double-click coalesce delay and captures immediately
+        coordinator.dismiss()
+        let beforeDragReads = env.readAccessibilitySelectionCallCount
+        coordinator.enqueueSelectionEvent(SelectionEvent(trigger: .drag, mouseLocation: point))
+        await Task.yield()
+        await Task.yield()
+
+        #expect(env.readAccessibilitySelectionCallCount == beforeDragReads + 1)
+        #expect(coordinator.state == .badgeVisible(
+            SelectionSnapshot(text: "Word", sourceApp: env.frontmostApp),
+            .point(point)
+        ))
+    }
+
+    @MainActor
+    @Test("Double-click coalesce delay honors shorter macOS intervals, caps relaxed intervals at 350ms, and fires immediately when zero")
+    func doubleClickCoalesceDelayRespectsAndCapsSystemInterval() async {
+        let point = CGPoint(x: 200, y: 300)
+
+        // Shorter system interval (0.20s) -> uses exact 0.20s
+        let fastEnv = FakeDesktopEnvironment()
+        fastEnv.currentDoubleClickInterval = 0.20
+        fastEnv.accessibilitySelection = AccessibilitySelection(text: "Fast")
+        let fastCoord = PoptransCoordinator(environment: fastEnv, allowanceStore: .testConfirmed())
+        fastCoord.enqueueSelectionEvent(SelectionEvent(trigger: .doubleClick, mouseLocation: point))
+        #expect(fastEnv.activeTimers.count == 1)
+        #expect(fastEnv.activeTimers[0].delay == 0.20)
+
+        // Relaxed system interval (1.40s) -> capped at maxDoubleClickCoalesceDelay (0.35s)
+        let relaxedEnv = FakeDesktopEnvironment()
+        relaxedEnv.currentDoubleClickInterval = 1.40
+        relaxedEnv.accessibilitySelection = AccessibilitySelection(text: "Relaxed")
+        let relaxedCoord = PoptransCoordinator(environment: relaxedEnv, allowanceStore: .testConfirmed())
+        relaxedCoord.enqueueSelectionEvent(SelectionEvent(trigger: .doubleClick, mouseLocation: point))
+        #expect(relaxedEnv.activeTimers.count == 1)
+        #expect(relaxedEnv.activeTimers[0].delay == SelectionCaptureService.maxDoubleClickCoalesceDelay)
+
+        // Zero / non-positive interval -> captures immediately with no coalesce timer
+        let zeroEnv = FakeDesktopEnvironment()
+        zeroEnv.currentDoubleClickInterval = 0
+        zeroEnv.accessibilitySelection = AccessibilitySelection(text: "Immediate")
+        let zeroCoord = PoptransCoordinator(environment: zeroEnv, allowanceStore: .testConfirmed())
+        zeroCoord.enqueueSelectionEvent(SelectionEvent(trigger: .doubleClick, mouseLocation: point))
+        await Task.yield()
+        await Task.yield()
+        #expect(zeroCoord.state == .badgeVisible(
+            SelectionSnapshot(text: "Immediate", sourceApp: zeroEnv.frontmostApp),
+            .point(point)
+        ))
+    }
 }
 
 /// Deterministic `DesktopEnvironment` wrapper that pauses `sleep(milliseconds:)` on a continuation
@@ -1037,6 +1184,7 @@ private final class ControllableSleepDesktopEnvironment: DesktopEnvironment {
     func saveExcludedBundleIDs(_ ids: Set<String>) { base.saveExcludedBundleIDs(ids) }
     func isLaunchAtLoginEnabled() -> Bool { base.isLaunchAtLoginEnabled() }
     func setLaunchAtLoginEnabled(_ enabled: Bool) throws { try base.setLaunchAtLoginEnabled(enabled) }
+    func doubleClickInterval() -> TimeInterval { base.doubleClickInterval() }
     func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject {
         base.scheduleTimer(after: seconds, action: action)
     }
@@ -1089,6 +1237,7 @@ private final class SleepHookDesktopEnvironment: DesktopEnvironment {
     func saveExcludedBundleIDs(_ ids: Set<String>) { base.saveExcludedBundleIDs(ids) }
     func isLaunchAtLoginEnabled() -> Bool { base.isLaunchAtLoginEnabled() }
     func setLaunchAtLoginEnabled(_ enabled: Bool) throws { try base.setLaunchAtLoginEnabled(enabled) }
+    func doubleClickInterval() -> TimeInterval { base.doubleClickInterval() }
     func scheduleTimer(after seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyObject {
         base.scheduleTimer(after: seconds, action: action)
     }

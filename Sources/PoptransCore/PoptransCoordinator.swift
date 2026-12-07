@@ -35,6 +35,7 @@ public final class PoptransCoordinator {
     private var nextCaptureTaskID: UInt64 = 0
     private var activeCaptureTaskID: UInt64 = 0
     private var inFlightCaptureTask: Task<Void, Never>?
+    private var pendingDoubleClickTimer: AnyObject?
 
     private var requestGeneration: UInt64 = 0
     private var inFlightTask: Task<Void, Never>?
@@ -67,7 +68,34 @@ public final class PoptransCoordinator {
 
     /// Enqueues a mouse-up selection event synchronously on `@MainActor`, cancelling any in-flight
     /// capture and serializing the next capture until the previous one cleanly finishes restoring the clipboard.
+    /// Double-clicks wait briefly so a following third click completes native triple-click selection uninterrupted.
     public func enqueueSelectionEvent(_ event: SelectionEvent) {
+        guard !event.isFromOwnWindow else { return }
+
+        let ownBundleID = environment.ownBundleIdentifier()
+        let frontmost = environment.frontmostApplication()
+        exclusionStore.recordActiveApp(frontmost, ownBundleID: ownBundleID)
+
+        guard !exclusionStore.shouldSuppress(app: frontmost, ownBundleID: ownBundleID) else {
+            return
+        }
+
+        if event.trigger == .doubleClick {
+            let delay = SelectionCaptureService.doubleClickCoalesceDelay(
+                systemInterval: environment.doubleClickInterval()
+            )
+            if delay > 0 {
+                cancelInFlightCapture()
+                let scheduledGeneration = captureGeneration
+                pendingDoubleClickTimer = environment.scheduleTimer(after: delay) { [weak self] in
+                    guard let self, self.captureGeneration == scheduledGeneration else { return }
+                    self.pendingDoubleClickTimer = nil
+                    _ = self.startSelectionCaptureTask(for: event)
+                }
+                return
+            }
+        }
+
         _ = startSelectionCaptureTask(for: event)
     }
 
@@ -90,6 +118,8 @@ public final class PoptransCoordinator {
         guard !exclusionStore.shouldSuppress(app: frontmost, ownBundleID: ownBundleID) else {
             return nil
         }
+
+        cancelPendingDoubleClickTimer()
 
         if case .loading = state {
             cancelInFlightTranslation()
@@ -380,7 +410,15 @@ public final class PoptransCoordinator {
         }
     }
 
+    private func cancelPendingDoubleClickTimer() {
+        if let timer = pendingDoubleClickTimer {
+            environment.cancelTimer(timer)
+            pendingDoubleClickTimer = nil
+        }
+    }
+
     private func cancelInFlightCapture() {
+        cancelPendingDoubleClickTimer()
         captureGeneration &+= 1
         inFlightCaptureTask?.cancel()
     }
