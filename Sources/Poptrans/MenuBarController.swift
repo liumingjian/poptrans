@@ -42,6 +42,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func openSettings() {
+        Task { @MainActor in await coordinator.refreshLocalReadiness() }
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -49,7 +50,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 470),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 680),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false

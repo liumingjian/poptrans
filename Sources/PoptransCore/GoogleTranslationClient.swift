@@ -88,13 +88,17 @@ public final class GoogleTranslationClient: Sendable {
         )
     }
 
-    /// Lightweight connectivity verification used by Settings (#6).
-    public func testConnectivity(apiKey: String) async throws -> TranslationResult {
-        try await translate(text: "Hello", direction: .zhCN, apiKey: apiKey)
-    }
-
     private func mapHTTPError(statusCode: Int, data: Data) -> TranslationError {
-        let apiMessage = (try? JSONDecoder().decode(GoogleErrorEnvelope.self, from: data))?.error.message
+        let apiError = (try? JSONDecoder().decode(GoogleErrorEnvelope.self, from: data))?.error
+        let apiMessage = apiError?.message
+        let reasons = apiError?.errors?.compactMap(\.reason).map { $0.lowercased() } ?? []
+        let quotaReasons = ["dailylimitexceeded", "userratelimitexceeded", "ratelimitexceeded", "quotaexceeded"]
+        let quotaMessage = apiMessage?.lowercased() ?? ""
+        if statusCode == 429 || apiError?.status == "RESOURCE_EXHAUSTED"
+            || reasons.contains(where: { quotaReasons.contains($0) })
+            || (statusCode == 403 && (quotaMessage.contains("limit exceeded") || quotaMessage.contains("quota exceeded"))) {
+            return .quotaExceeded
+        }
         if statusCode == 401 || statusCode == 403 {
             return .invalidAPIKey
         }
@@ -128,6 +132,9 @@ private struct GoogleErrorEnvelope: Decodable {
     struct GoogleError: Decodable {
         let code: Int?
         let message: String?
+        let status: String?
+        struct Detail: Decodable { let reason: String? }
+        let errors: [Detail]?
     }
     let error: GoogleError
 }

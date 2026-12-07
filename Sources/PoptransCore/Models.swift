@@ -116,16 +116,40 @@ public struct AnchorPlacement: Sendable, Equatable {
     }
 }
 
+public enum TranslationEngine: String, Sendable, Equatable {
+    case google, apple
+
+    public var label: String {
+        switch self {
+        case .google: "Google 翻译"
+        case .apple: "Apple 本地翻译"
+        }
+    }
+}
+
 /// Completed translation output shown inside the Translation Card.
 public struct TranslationResult: Sendable, Equatable {
     public let sourceText: String
     public let translatedText: String
     public let direction: TranslationDirection
 
-    public init(sourceText: String, translatedText: String, direction: TranslationDirection) {
+    public let engine: TranslationEngine
+    public let isCached: Bool
+    public let allowanceFallbackNotice: String?
+
+    public var engineLabel: String { engine.label + (isCached ? " · 缓存" : "") }
+
+    public init(sourceText: String, translatedText: String, direction: TranslationDirection, engine: TranslationEngine = .google, isCached: Bool = false, allowanceFallbackNotice: String? = nil) {
         self.sourceText = sourceText
         self.translatedText = translatedText
         self.direction = direction
+        self.engine = engine
+        self.isCached = isCached
+        self.allowanceFallbackNotice = allowanceFallbackNotice
+    }
+
+    public func asCached() -> TranslationResult {
+        TranslationResult(sourceText: sourceText, translatedText: translatedText, direction: direction, engine: engine, isCached: true)
     }
 }
 
@@ -168,14 +192,21 @@ public struct PasteboardSnapshot: Sendable, Equatable {
     public static let empty = PasteboardSnapshot(items: [])
 }
 
-/// Domain errors returned by Google Cloud Translation API v2 requests.
+/// Domain errors returned by the Translation Engines and cloud admission.
 public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
     case missingAPIKey
     case invalidAPIKey
+    case quotaExceeded
+    case cloudAllowance(CloudAllowanceError)
     case timeout
     case networkError(String)
     case httpError(statusCode: Int, message: String?)
     case decodingError
+    case localUnsupportedOS
+    case localUnsupportedLanguages
+    case localModelMissing
+    case localFailure
+    indirect case unavailable(cloud: TranslationError, local: TranslationError)
 
     public var userMessage: String {
         switch self {
@@ -183,6 +214,10 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
             return "未配置 Google 翻译 API Key，请在设置中填写。"
         case .invalidAPIKey:
             return "API Key 无效或无翻译权限，请检查设置。"
+        case .quotaExceeded:
+            return "Google 翻译服务额度已用完，请检查 Cloud Billing 和服务配额。"
+        case let .cloudAllowance(error):
+            return error.localizedDescription
         case .timeout:
             return "翻译请求超时（6 秒），请检查网络或代理后重试。"
         case let .networkError(detail):
@@ -192,6 +227,16 @@ public enum TranslationError: Error, Sendable, Equatable, LocalizedError {
                 return "翻译服务错误（HTTP \(statusCode)）：\(message)"
             }
             return "翻译服务返回错误（HTTP \(statusCode)），请重试。"
+        case .localUnsupportedOS:
+            return "Apple 本地翻译需要 macOS 15 或更新版本。"
+        case .localUnsupportedLanguages:
+            return "Apple 本地翻译不支持当前语言。请在设置中检查语言状态。"
+        case .localModelMissing:
+            return "Apple 本地翻译语言尚未就绪，请在设置中下载英语和简体中文。"
+        case .localFailure:
+            return "Apple 本地翻译失败，请在设置中检查语言状态后重试。"
+        case let .unavailable(cloud, local):
+            return cloud.userMessage + "\n" + local.userMessage
         case .decodingError:
             return "无法解析翻译服务响应，请重试。"
         }

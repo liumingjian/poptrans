@@ -60,7 +60,7 @@ struct AnchorAndDismissalTests {
         )
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -101,7 +101,7 @@ struct AnchorAndDismissalTests {
         )
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -137,7 +137,7 @@ struct AnchorAndDismissalTests {
         env.visibleFrames = [shortScreen]
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
         // Anchor near upper third: more space below (260 - 13 - 54 = 193) than above (346 - (280 + 13) = 53)
@@ -159,7 +159,7 @@ struct AnchorAndDismissalTests {
         env.visibleFrames = [primary]
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 
@@ -205,7 +205,7 @@ struct AnchorAndDismissalTests {
         env.visibleFrames = [primary, leftSecondary, rightSecondary]
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 
@@ -276,7 +276,7 @@ struct AnchorAndDismissalTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -317,7 +317,7 @@ struct AnchorAndDismissalTests {
             bounds: CGRect(x: 200, y: 400, width: 100, height: 20)
         )
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 
@@ -354,7 +354,7 @@ struct AnchorAndDismissalTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
         await coordinator.handleSelectionEvent(
@@ -415,7 +415,7 @@ struct AnchorAndDismissalTests {
             bounds: CGRect(x: 400, y: 400, width: 90, height: 20)
         )
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 
@@ -450,7 +450,7 @@ struct AnchorAndDismissalTests {
         }
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 
@@ -483,7 +483,7 @@ struct AnchorAndDismissalTests {
         env.accessibilitySelection = AccessibilitySelection(text: "First selection", bounds: firstBounds)
 
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 
@@ -534,7 +534,7 @@ struct AnchorAndDismissalTests {
             bounds: CGRect(x: 300, y: 300, width: 80, height: 20)
         )
         let coordinator = PoptransCoordinator(
-            environment: env,
+            environment: env, allowanceStore: .testConfirmed(),
             translationClient: GoogleTranslationClient(session: AnchorSuiteURLProtocol.makeSession())
         )
 

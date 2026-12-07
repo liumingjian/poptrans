@@ -25,6 +25,7 @@ struct TranslationCardView: View {
     let isSourceExpanded: Bool
     let onToggleSourceExpanded: () -> Void
     let onRetry: () -> Void
+    let onOpenSettings: () -> Void
     let onCopy: () -> Void
 
     @ViewState private var isExpandHovered = false
@@ -210,9 +211,10 @@ struct TranslationCardView: View {
             fontSize: Self.translatedFontSize,
             lineSpacing: Self.translatedLineSpacing
         )
+        let noticeHeight = result.allowanceFallbackNotice == nil ? CGFloat.zero : 48
         let availableScrollHeight = max(
             72,
-            ThemeTokens.cardMaxHeight - estimatedSourceHeight - 1 - Self.translationBandChromeHeight
+            ThemeTokens.cardMaxHeight - estimatedSourceHeight - 1 - Self.translationBandChromeHeight - noticeHeight
         )
         let naturalHeight = max(24, ceil(translatedMetrics.fullHeight) + 2)
         let idealHeight = min(naturalHeight, availableScrollHeight)
@@ -230,7 +232,17 @@ struct TranslationCardView: View {
             }
             .frame(minHeight: minHeight, idealHeight: idealHeight, maxHeight: availableScrollHeight)
 
+            if let notice = result.allowanceFallbackNotice {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(ThemeTokens.mutedLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack {
+                Text(result.engineLabel)
+                    .font(.caption)
+                    .foregroundStyle(ThemeTokens.mutedLabel)
                 Spacer()
                 Button(action: handleCopyTap) {
                     HStack(spacing: 5) {
@@ -266,19 +278,24 @@ struct TranslationCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button(action: onRetry) {
-                Text("重试")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.vertical, 5)
-                    .padding(.horizontal, 11)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
-                    )
+            VStack(spacing: 8) {
+                Button(action: onRetry) {
+                    Text("重试")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 11)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isRetryHovered ? ThemeTokens.cobaltHover : ThemeTokens.cobalt)
+                        )
+                }
+                .buttonStyle(.plain)
+                .onHover { isRetryHovered = $0 }
+                Button("设置…", action: onOpenSettings)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
             }
-            .buttonStyle(.plain)
-            .onHover { isRetryHovered = $0 }
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
