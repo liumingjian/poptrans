@@ -26,7 +26,7 @@ public struct AnchorCalculator: Sendable {
         let resolvedOriginX: CGFloat
         let resolvedOriginY: CGFloat
 
-        if let screen = selectScreen(for: anchor, in: screenFrames) {
+        if let screen = activeScreen(for: anchor, in: screenFrames) {
             let horizontalPadding = max(0, min(Self.screenPadding, (screen.width - panelSize.width) / 2))
             let minAllowedX = screen.minX + horizontalPadding
             let maxAllowedX = max(minAllowedX, screen.maxX - horizontalPadding - panelSize.width)
@@ -58,14 +58,18 @@ public struct AnchorCalculator: Sendable {
         }
 
         let frame = CGRect(origin: CGPoint(x: resolvedOriginX, y: resolvedOriginY), size: panelSize)
-        let minInset = min(Self.arrowEdgeInset, panelSize.width / 2)
-        let maxOffset = max(minInset, panelSize.width - minInset)
-        let rawOffset = anchor.midX - frame.minX
-        let clampedOffset = min(max(rawOffset, minInset), maxOffset)
+        let clampedOffset = clampedArrowOffsetX(for: frame, anchor: anchor)
         return AnchorPlacement(frame: frame, side: resolvedSide, arrowOffsetX: clampedOffset)
     }
 
-    private func selectScreen(for anchor: AnchorRect, in screenFrames: [CGRect]) -> CGRect? {
+    func clampedArrowOffsetX(for frame: CGRect, anchor: AnchorRect) -> CGFloat {
+        let minInset = min(Self.arrowEdgeInset, frame.width / 2)
+        let maxOffset = max(minInset, frame.width - minInset)
+        let rawOffset = anchor.midX - frame.minX
+        return min(max(rawOffset, minInset), maxOffset)
+    }
+
+    func activeScreen(for anchor: AnchorRect, in screenFrames: [CGRect]) -> CGRect? {
         guard !screenFrames.isEmpty else { return nil }
         guard screenFrames.count > 1 else { return screenFrames[0] }
 
