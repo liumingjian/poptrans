@@ -27,8 +27,10 @@ struct CloudAllowanceSettingsView: View {
                     .font(.caption)
                 Button("保存") {
                     update {
-                        guard let limit = Int(inputs.limit) else { throw CloudAllowanceError.invalidLimit }
+                        let raw = inputs.limit.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard let limit = Int(raw) else { throw CloudAllowanceError.invalidLimit }
                         try store.setLimit(limit)
+                        inputs.limit = String(store.snapshot.limit)
                     }
                 }
                 .disabled(!usage.isAvailable)
@@ -59,7 +61,12 @@ struct CloudAllowanceSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
-                openingUsageSection(status: usage.openingUsageStatus)
+                if usage.openingUsageStatus == .deferred {
+                    Text("本月已暂停 Google 翻译，下个账单月自动启用。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                calibrationSection(usage: usage)
             } else {
                 Text(CloudAllowanceError.unavailable.localizedDescription)
                     .font(.caption)
@@ -70,7 +77,7 @@ struct CloudAllowanceSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
-            Text("估算包含本机请求和手动登记的历史用量。实际费用以 Google Cloud Billing 为准。")
+            Text("估算包含本机请求与手动校准值。实际费用以 Google Cloud Billing 为准。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -78,40 +85,41 @@ struct CloudAllowanceSettingsView: View {
         .onAppear {
             store.refresh()
             inputs.limit = String(store.snapshot.limit)
+            inputs.opening = String(store.snapshot.openingUsage)
+        }
+        .onChange(of: usage.openingUsage) { _, newValue in
+            inputs.opening = String(newValue)
         }
     }
 
     @ViewBuilder
-    private func openingUsageSection(status: OpeningUsageStatus) -> some View {
-        switch status {
-        case .required:
-            Text("请根据 Google Cloud Billing 登记本账单月此前已消耗的字符数。确认前不会发送 Google 请求。")
-                .font(.caption)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                TextField("已用字符", text: $inputs.opening)
+    private func calibrationSection(usage: CloudAllowanceSnapshot) -> some View {
+        DisclosureGroup(
+            usage.openingUsage > 0
+                ? "校准本月其他来源用量（当前 +\(usage.openingUsage.formatted())）"
+                : "校准本月其他来源用量（可选）",
+            isExpanded: $inputs.isCalibrationExpanded
+        ) {
+            HStack(spacing: 8) {
+                TextField("0", text: $inputs.opening)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 100)
-                Button("确认用量") {
+                    .accessibilityLabel("本月其他来源已用字符")
+                Text("字符")
+                    .font(.caption)
+                Button("应用") {
                     update {
-                        guard let usage = Int(inputs.opening) else { throw CloudAllowanceError.invalidOpeningUsage }
-                        try store.setOpeningUsage(usage)
+                        let raw = inputs.opening.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard let opening = Int(raw) else { throw CloudAllowanceError.invalidOpeningUsage }
+                        try store.setOpeningUsage(opening)
+                        inputs.opening = String(store.snapshot.openingUsage)
                     }
                 }
-                Button("确认未使用") {
-                    update { try store.setOpeningUsage(0) }
-                }
-                Button("下月再启用") {
-                    update { try store.deferUntilNextMonth() }
-                }
+                Spacer()
             }
-        case .deferred:
-            Text("本月已暂停 Google 翻译，下个账单月自动启用。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case .confirmed:
-            EmptyView()
+            .padding(.top, 4)
         }
+        .font(.caption)
     }
 
     private func update(_ action: () throws -> Void) {
@@ -128,5 +136,6 @@ struct CloudAllowanceSettingsView: View {
 private final class AllowanceInputs: ObservableObject {
     @Published var limit = ""
     @Published var opening = ""
+    @Published var isCalibrationExpanded = false
     @Published var feedback: String?
 }

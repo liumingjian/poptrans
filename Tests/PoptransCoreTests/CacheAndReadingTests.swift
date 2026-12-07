@@ -569,7 +569,6 @@ extension CacheAndReadingTests {
         defer { try? FileManager.default.removeItem(at: url) }
         var now = try #require(ISO8601DateFormatter().date(from: "2026-01-31T20:00:00Z"))
         let allowance = CloudTranslationAllowanceStore(fileURL: url, now: { now })
-        try allowance.setOpeningUsage(0)
         try allowance.setLimit(10)
         installEchoTranslator()
         let client = GoogleTranslationClient(session: CacheTestURLProtocol.makeSession())

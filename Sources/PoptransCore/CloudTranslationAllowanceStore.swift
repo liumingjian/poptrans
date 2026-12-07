@@ -4,7 +4,6 @@ import Observation
 
 public enum CloudAllowanceError: Error, Sendable, Equatable, LocalizedError {
     case disabled
-    case openingUsageRequired
     case deferred
     case exhausted
     case insufficientRemaining(Int)
@@ -15,23 +14,23 @@ public enum CloudAllowanceError: Error, Sendable, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .disabled: "Google 翻译额度为零，已停用云端翻译。"
-        case .openingUsageRequired: "请在设置中确认本月已用 Google 翻译字符数。"
         case .deferred: "Google 翻译已暂停至下个账单月。"
         case .exhausted: "本月 Google 翻译额度已用完。"
         case let .insufficientRemaining(remaining): "本次翻译超过 Google 剩余的 \(remaining) 个字符。"
         case .unavailable: "无法读取或保存 Google 翻译额度，请检查本机存储后重新启动。"
         case .invalidLimit: "每月额度必须为 0 至 500,000 之间的整数。"
-        case .invalidOpeningUsage: "本月已用字符数必须为非负整数，且仅可确认一次。"
+        case .invalidOpeningUsage: "校准字符数必须为非负整数。"
         }
     }
 }
 
 public enum OpeningUsageStatus: String, Codable, Sendable {
-    case required, confirmed, deferred
+    case confirmed, deferred
 }
 
 public struct CloudAllowanceSnapshot: Equatable, Sendable {
     public let limit: Int
+    public let openingUsage: Int
     public let used: Int
     public let openingUsageStatus: OpeningUsageStatus
     public let nextReset: Date
@@ -51,12 +50,16 @@ public final class CloudTranslationAllowanceStore {
     public nonisolated static let defaultLimit = 480_000
     public nonisolated static let maximumLimit = 500_000
 
+    private enum PersistedStatus: String, Codable, Equatable {
+        case required, confirmed, deferred
+    }
+
     private struct Record: Codable, Equatable {
         var period: Int
         var limit: Int
         var openingUsage: Int
         var reserved: Int
-        var status: OpeningUsageStatus
+        var status: PersistedStatus
         var didShowFallbackNotice: Bool? = nil
 
         var isValid: Bool {
@@ -76,8 +79,9 @@ public final class CloudTranslationAllowanceStore {
     public var snapshot: CloudAllowanceSnapshot {
         CloudAllowanceSnapshot(
             limit: record.limit,
+            openingUsage: record.openingUsage,
             used: record.openingUsage + record.reserved,
-            openingUsageStatus: record.status,
+            openingUsageStatus: record.status == .deferred ? .deferred : .confirmed,
             nextReset: Self.resetDate(after: record.period),
             isAvailable: healthy
         )
@@ -92,7 +96,7 @@ public final class CloudTranslationAllowanceStore {
     public init(fileURL: URL = CloudTranslationAllowanceStore.defaultFileURL, now: @escaping @MainActor () -> Date = Date.init) {
         self.fileURL = fileURL
         self.now = now
-        record = Record(period: Self.period(for: now()), limit: Self.defaultLimit, openingUsage: 0, reserved: 0, status: .required)
+        record = Record(period: Self.period(for: now()), limit: Self.defaultLimit, openingUsage: 0, reserved: 0, status: .confirmed)
         try? withCurrentRecord(createIfMissing: true) {}
     }
 
@@ -111,21 +115,15 @@ public final class CloudTranslationAllowanceStore {
         }
     }
 
+    /// Optionally calibrate prior or external usage for the current billing month without affecting local reservations.
     public func setOpeningUsage(_ usage: Int) throws {
         try withCurrentRecord {
-            guard usage >= 0, record.status == .required else { throw CloudAllowanceError.invalidOpeningUsage }
+            guard usage >= 0, !usage.addingReportingOverflow(record.reserved).overflow else {
+                throw CloudAllowanceError.invalidOpeningUsage
+            }
             var next = record
             next.openingUsage = usage
             next.status = .confirmed
-            try commit(next)
-        }
-    }
-
-    public func deferUntilNextMonth() throws {
-        try withCurrentRecord {
-            guard record.status == .required else { throw CloudAllowanceError.invalidOpeningUsage }
-            var next = record
-            next.status = .deferred
             try commit(next)
         }
     }
@@ -134,11 +132,7 @@ public final class CloudTranslationAllowanceStore {
     public func reserve(text: String) throws {
         try withCurrentRecord {
             guard record.limit > 0 else { throw CloudAllowanceError.disabled }
-            switch record.status {
-            case .required: throw CloudAllowanceError.openingUsageRequired
-            case .deferred: throw CloudAllowanceError.deferred
-            case .confirmed: break
-            }
+            if record.status == .deferred { throw CloudAllowanceError.deferred }
             let remaining = snapshot.remaining
             guard remaining > 0 else { throw CloudAllowanceError.exhausted }
             let count = text.unicodeScalars.count
@@ -197,17 +191,21 @@ public final class CloudTranslationAllowanceStore {
                 current = try JSONDecoder().decode(Record.self, from: Data(contentsOf: fileURL))
                 guard current.isValid else { throw CloudAllowanceError.unavailable }
             } catch let error as CocoaError where createIfMissing && error.code == .fileReadNoSuchFile {
-                // Create the pending record only when the store is first initialized.
+                // Create the initial record only when the store is first initialized.
                 current = record
                 try persist(current)
             }
-            if record != current { record = current }
 
             let currentPeriod = Self.period(for: now())
-            if currentPeriod > record.period {
-                let next = Record(period: currentPeriod, limit: record.limit, openingUsage: 0, reserved: 0,
-                                  status: record.status == .required ? .required : .confirmed)
+            if currentPeriod > current.period {
+                let next = Record(period: currentPeriod, limit: current.limit, openingUsage: 0, reserved: 0, status: .confirmed)
                 try commit(next)
+            } else if current.status == .required {
+                // Auto-upgrade legacy unconfirmed records so cloud translation starts immediately at 0.
+                current.status = .confirmed
+                try commit(current)
+            } else if record != current {
+                record = current
             }
         } catch {
             healthy = false
